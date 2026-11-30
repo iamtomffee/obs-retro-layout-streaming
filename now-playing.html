@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><title>Now playing</title>
+<meta name="viewport" content="width=1920,height=1080">
+<link rel="stylesheet" href="assets/retro/retro.css">
+<!-- Spotify "Teraz hrá" widget (retro v6). Needs kick-relay running on the Mac (it reads the Spotify desktop app) - except ?test=1 which needs nothing.
+  URL source: http://127.0.0.1:8787/now-playing.html      (every option can be set in config.js as nowPlaying.<name>, or here as ?<name>=...)
+  ?size=mini|compact|full   (default mini)  mini = v5 in-game strip, compact = v4 "kompaktný" (88 px), full = v4 "veľký" 720x208 with progress
+  ?frame=subtle|loud  (default subtle = thin gold 55 % frame like in-game; loud = v4 yellow glow frame)
+  ?scale=0.6 .. 1.5   (default 1)   ?pos=tl|tr|bl|br   corner (default tl)   ?margin=32   distance from the screen edge in px
+  ?x=40&y=40         distance from the chosen corner in px (override margin; x = from the left/right edge, y = from the top/bottom edge)
+  ?show=8 (seconds the card stays after a track change; 0 = while playing)   ?hidepause=0 (keep visible when paused)
+  ?test=1 demo mode (?art=<image url> gives the demo tracks a cover)   ?relay=http://127.0.0.1:8787   ?debug=1
+  v8: album art from Spotify (/now-playing.json "art", note icon when missing; ?art=0 = always the note icon),
+      song + artist in Barlow Condensed (narrow, readable; OFL, assets/retro/fonts), smaller strip,
+      darker background: ?bgop=0.8 (0 = transparent .. 1 = solid #0d0d0d)   ?bg=0d0d0d (background colour) -->
+<style>
+  @font-face { font-family: 'NP Title'; src: url('assets/retro/fonts/BarlowCondensed-SemiBold.ttf') format('truetype'); font-display: block; }
+  @font-face { font-family: 'NP Text'; src: url('assets/retro/fonts/BarlowCondensed-Medium.ttf') format('truetype'); font-display: block; }
+  #wrap { position: absolute; }
+  #card { position: relative; opacity: 0; }
+  #card svg { position: absolute; left: 0; top: 0; }
+  #card.in { opacity: 1; animation: npin .3s steps(1, end) both; }
+  #card.out { animation: npout .3s steps(1, end) both; }
+  @keyframes npout { 0% { opacity: 1 } 33% { opacity: .66 } 66% { opacity: .33 } 100% { opacity: 0 } }
+  #dbg { position: absolute; left: 8px; top: 8px; font: 16px VT323, monospace; color: #fff; background: #000a; padding: 4px 6px; display: none; }
+</style></head>
+<body>
+<div id="wrap"><div id="card"></div></div>
+<div id="dbg"></div>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/retro/retro.js"></script>
+<script>
+(function () {
+  var P = PX.P, N = PX.N;
+  // option lookup: ?name=  >  config.js nowPlaying.name  >  config.js now-playing.name  >  default
+  var CFGX = window.PACK_CONFIG || {}, QX = new URLSearchParams(location.search);
+  function C(k, d) { if (QX.has(k)) return QX.get(k); var v = CFGX['nowPlaying.' + k]; if (v === undefined || v === null || v === '') return P(k, d); return String(v); }
+  function CN(k, d) { var v = parseFloat(C(k, '')); return isNaN(v) ? d : v; }
+  var card = document.getElementById('card'), wrap = document.getElementById('wrap'), POS = C('pos', 'tl'), TEST = P('test', null) !== null, DEBUG = P('debug', '0') === '1';
+  var SIZE = ({ mini: 1, compact: 1, full: 1 })[C('size', 'mini')] ? C('size', 'mini') : 'mini';
+  var LOUD = C('frame', 'subtle') === 'loud';
+  var SCALE = Math.max(0.3, Math.min(3, CN('scale', 1))), MARGIN = CN('margin', 32), OX = CN('x', MARGIN), OY = CN('y', MARGIN);
+  var HIDEPAUSE = C('hidepause', '1') !== '0', SHOW = CN('show', 0) * 1000;
+  var RELAY = P('relay', /^http:\/\/(127\.0\.0\.1|localhost)/.test(location.origin) ? location.origin : 'http://127.0.0.1:8787');
+  var top = POS.charAt(0) !== 'b', left = POS.charAt(1) === 'l', sd = top ? '-' : '';
+  wrap.style[top ? 'top' : 'bottom'] = OY + 'px'; wrap.style[left ? 'left' : 'right'] = OX + 'px';
+  wrap.style.transformOrigin = (top ? 'top ' : 'bottom ') + (left ? 'left' : 'right'); wrap.style.transform = 'scale(' + SCALE + ')';
+  var st = document.createElement('style'); st.textContent = '@keyframes npin{0%{transform:translateY(' + sd + '48px);opacity:.33}25%{transform:translateY(' + sd + '32px);opacity:.66}50%{transform:translateY(' + sd + '16px);opacity:1}75%{transform:translateY(' + sd + '4px)}100%{transform:none}}'; document.head.appendChild(st);
+  var dbg = document.getElementById('dbg'); if (DEBUG) dbg.style.display = 'block';
+  var KICK = PX.LANG === 'en' ? 'NOW PLAYING' : 'PRÁVE HRÁ', J = 'Jersey 10', V = 'VT323';
+  var E = LOUD ? 12 : 4;   // frame edge outside the fill area (the box we position = outer frame edge)
+  var BGOP = Math.max(0, Math.min(1, CN('bgop', LOUD ? 0.92 : 0.8))), BGC = '#' + String(C('bg', '0d0d0d')).replace(/[^0-9a-f]/gi, '').slice(0, 6);
+  var USEART = C('art', '1') !== '0', TF = 'NP Title', AF = 'NP Text';
+
+  function frame(w, h) {
+    return LOUD ? RX.loud(E, E, w, h, { filter: 'glow', fill: BGC, fillOpacity: BGOP })
+      : '<path d="' + RX.stair(E, E, w, h, RX.S1) + '" fill="' + BGC + '" fill-opacity="' + BGOP + '"/>' + RX.subtle(E, E, w, h);
+  }
+  // album cover (or the pixel note on a dark tile when there is no cover); (x,y) top-left, s = size
+  function cover(x, y, s, art) {
+    if (art) return '<clipPath id="artclip"><path d="' + RX.stair(x, y, s, s, RX.S1) + '"/></clipPath><image href="' + RX.esc(art) + '" x="' + x + '" y="' + y + '" width="' + s + '" height="' + s + '" preserveAspectRatio="xMidYMid slice" clip-path="url(#artclip)" style="image-rendering:auto"/>';
+    var k = s / 64;   // RX.note is 44x36
+    return '<path d="' + RX.stair(x, y, s, s, RX.S1) + '" fill="#2a1840"/><g transform="translate(' + (x + (s - 44 * k) / 2) + ' ' + (y + (s - 36 * k) / 2) + ') scale(' + k + ')">' + RX.note(0, 0, '#ffd23f') + '</g>';
+  }
+  function mmss(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + s % 60; }
+  var cur = null, base = { pos: 0, at: 0, dur: 0, playing: false }, lastSeg = -1, lastTime = '';
+  function build(t, art) {
+    var out = '', W, H, x0 = E, y0 = E;
+    if (SIZE === 'full') {            // 440 x 112: cover 96, PRÁVE HRÁ label, title, artist, 12-segment progress + time
+      W = 440; H = 112;
+      var tr = RX.fit(t.title || '', TF, [30, 26], 304), ar = RX.fit(t.artist || '', AF, [22, 20], 304);
+      out += cover(x0 + 8, y0 + 8, 96, art);
+      out += RX.text(x0 + 120, y0 + 26, KICK, V, 24, '#ffd23f') + RX.text(x0 + 120, y0 + 56, tr.s, TF, tr.size, '#fff0c0') + RX.text(x0 + 120, y0 + 80, ar.s, AF, ar.size, '#c9b8e6');
+      out += '<g id="segs"></g><text id="time" x="' + (x0 + 428) + '" y="' + (y0 + 102) + '" font-family="VT323" font-size="24" fill="#a99cc0" text-anchor="end"></text>';
+    } else if (SIZE === 'compact') {  // height 56: cover 48, title over artist (2 lines = narrow)
+      H = 56;
+      var t2 = RX.fit(t.title || '', TF, [24], 320), a2 = RX.fit(t.artist || '', AF, [20], 320);
+      W = RX.r4(64 + Math.max(RX.tw(t2.s, TF, 24), RX.tw(a2.s, AF, 20)) + 18);
+      out += cover(x0 + 4, y0 + 4, 48, art);
+      out += RX.text(x0 + 64, y0 + 25, t2.s, TF, 24, '#fff0c0') + RX.text(x0 + 64, y0 + 47, a2.s, AF, 20, '#c9b8e6');
+    } else {                          // mini, height 40: cover 32, "Title – Artist" on one line
+      H = 40;
+      var t1 = RX.fit(t.title || '', TF, [22], 280), a1 = RX.fit(t.artist ? '– ' + t.artist : '', AF, [20], 180);
+      var ax = 44 + RX.tw(t1.s, TF, 22) + 6;
+      W = RX.r4(ax + RX.tw(a1.s, AF, 20) + 16);
+      out += cover(x0 + 4, y0 + 4, 32, art);
+      out += RX.text(x0 + 44, y0 + 27, t1.s, TF, 22, '#fff0c0') + RX.text(Math.round(x0 + ax), y0 + 27, a1.s, AF, 20, '#c9b8e6');
+    }
+    card.style.width = (W + 2 * E) + 'px'; card.style.height = (H + 2 * E) + 'px';
+    card.innerHTML = RX.svg(W + 2 * E, H + 2 * E, frame(W, H) + out);
+    lastSeg = -1; lastTime = '';
+  }
+  function progress() {
+    if (SIZE !== 'full' || !cur) return;
+    var p = base.pos + (base.playing ? (Date.now() - base.at) / 1000 : 0), r = base.dur > 0 ? Math.max(0, Math.min(1, p / base.dur)) : 0, on = Math.round(r * 12);
+    var g = card.querySelector('#segs'), tm = card.querySelector('#time'); if (!g) return;
+    if (on !== lastSeg) { lastSeg = on; var s = ''; for (var i = 0; i < 12; i++) s += '<rect x="' + (E + 120 + i * 20) + '" y="' + (E + 92) + '" width="16" height="8" fill="' + (i < on ? '#ffd23f' : '#2a2236') + '"/>'; g.innerHTML = s; }
+    var ts = mmss(p); if (ts !== lastTime) { lastTime = ts; tm.textContent = ts; }
+  }
+  // preload the cover so a broken / slow URL falls back to the note icon instead of an empty square
+  var artOk = {};
+  function withArt(url, cb) {
+    if (!USEART || !url || !/^(https?:|data:|file:|assets\/|\.)/.test(url)) return cb('');
+    if (artOk[url] !== undefined) return cb(artOk[url] ? url : '');
+    var done = false, im = new Image(), fin = function (ok) { if (done) return; done = true; artOk[url] = ok; cb(ok ? url : ''); };
+    im.onload = function () { fin(im.naturalWidth > 0); }; im.onerror = function () { fin(false); }; setTimeout(function () { fin(false); }, 3000); im.src = url;
+  }
+  var shown = false, hideTimer = null;
+  function setShown(v) { if (v === shown) return; shown = v; card.className = v ? 'in' : 'out'; window.__npShown = v; }
+  function apply(d) {
+    var active = d && d.title && (d.playing || (!HIDEPAUSE && d.state === 'paused'));
+    window.__np = d;
+    if (!active) { setShown(false); base.playing = false; return; }
+    var changed = !cur || cur.id !== d.id || cur.title !== d.title || (USEART && (cur.art || '') !== (d.art || ''));
+    base = { pos: d.pos || 0, at: Date.now(), dur: d.dur || 0, playing: d.playing };
+    if (changed) {
+      cur = d; clearTimeout(hideTimer);
+      var go = function () { withArt(d.art, function (art) { if (cur !== d) return; window.__npArt = art; build(d, art); progress(); setShown(true); if (SHOW > 0) hideTimer = setTimeout(function () { setShown(false); }, SHOW); }); };
+      if (shown) { card.className = 'out'; shown = false; setTimeout(go, 320); } else go();
+    } else if (!shown && SHOW === 0) { setShown(true); }
+  }
+  (function frameLoop() { progress(); requestAnimationFrame(frameLoop); })();
+
+  var ready = function (fn) { RX.fontsReady(function () { var f = document.fonts; if (f && f.load) Promise.all([f.load('22px "NP Title"'), f.load('20px "NP Text"')]).then(fn, fn); else fn(); }); };
+  ready(function () {
+    if (TEST) {
+      var S = [
+        { id: 't1', title: P('title', 'Názov skladby'), artist: P('artist', 'Interpret'), dur: 214, pos: 84, art: P('art', '') },
+        { id: 't2', title: 'Dobré ráno, ľudia', artist: 'Čistá šálka', dur: 187, pos: 21 },
+        { id: 't3', title: 'Deploy on Friday (Extended Night Drive Mix)', artist: 'The Merge Conflicts', dur: 241, pos: 120 }
+      ];
+      var i = 0; (function next() { var s = S[i++ % S.length]; apply({ playing: true, state: 'playing', id: s.id, title: s.title, artist: s.artist, dur: s.dur, pos: s.pos, art: s.art || P('art', '') }); setTimeout(next, N('testdur', 9) * 1000); })();
+    } else {
+      var fails = 0;
+      (function poll() {
+        fetch(RELAY + '/now-playing.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+          fails = 0; window.__relay = 'connected'; dbg.textContent = 'relay ok | ' + (d.error || d.state) + ' | ' + (d.title || '-');
+          if (d.enabled === false) dbg.textContent += ' | Spotify citanie funguje len na macOS';
+          apply(d);
+        }).catch(function () { fails++; window.__relay = 'relay-offline'; dbg.textContent = 'relay: offline'; if (fails > 3) apply(null); }).then(function () { setTimeout(poll, 1500); });
+      })();
+    }
+  });
+})();
+</script>
+</body></html>

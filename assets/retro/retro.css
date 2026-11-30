@@ -1,0 +1,11 @@
+/* iamtomffee retro CRT overlay (v6) - shared styles. Design: Designer concepts v5 (+ v4 Just Chatting / Now Playing).
+   Fonts bundled locally (TTF is loaded: the relay serves .ttf but not .woff2; woff2 copies are included for other hosts): Jersey 10 (headings/UI) + VT323 (captions/OSD/chat). Both SIL OFL 1.1 (see fonts/). */
+@font-face { font-family: 'Jersey 10'; src: url('fonts/Jersey10-Regular.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'VT323'; src: url('fonts/VT323-Regular.ttf') format('truetype'); font-display: block; }
+:root { --y: #ffd23f; --deep: #3b1d0e; --cream: #fff0c0; --text: #f4ecff; --ink: #120e1a; --lilac: #a68aca; --gold: #c9a227; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+body { position: relative; color: var(--cream); font-family: 'VT323', monospace; }
+svg { display: block; overflow: visible; }
+svg text { font-kerning: none; }
+.jersey { font-family: 'Jersey 10'; } .vt { font-family: 'VT323'; }

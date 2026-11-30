@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+._*
+
+# dependencies
+node_modules/
+
+# local secrets (never commit): copy config.local.example.js -> config.local.js
+config.local.js
+.env
+.env.*
+!.env.example
+
+# Kick OAuth token written by the relay after /kick/login
+relay/kick-token.json
+
+# live control-panel settings (written by the relay)
+settings.local.json
+settings.local.js
+
+# dev tool output
+previews/transparent/

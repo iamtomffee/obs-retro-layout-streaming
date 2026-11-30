@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><title>Kick overlay pack</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  html, body { width: auto; height: auto; overflow: auto; background: #0b0b0d; }
+  body { padding: 56px 72px; font-size: 18px; line-height: 1.6; color: #f2efe6; }
+  h1 { font-family: var(--display); font-size: 44px; letter-spacing: -.03em; margin-bottom: 14px; } h1 i { color: var(--yel); font-style: normal; }
+  p { color: #b9b6ac; margin-bottom: 22px; max-width: 900px; font-weight: 500; }
+  a { color: var(--yel); font-weight: 700; text-decoration: none; } table { border-collapse: collapse; } td { padding: 8px 28px 8px 0; vertical-align: top; }
+  #st { font-weight: 800; letter-spacing: .06em; }
+</style></head><body>
+<h1>tomffee overlays<i>.</i></h1>
+<p>Táto stránka beží z kick-relay. Skopíruj adresu do OBS: <b>Sources + → Browser</b>, <b>Local file ODŠKRTNÚŤ</b>, vlož adresu do poľa URL, šírka 1920, výška 1080.</p>
+<p id="st">relay: ...</p>
+<table id="t"></table>
+<script>
+  var pages = [['alerts.html', 'Alerty (follow, sub, resub, gift, Kicks, raid, cieľ) – dať nad všetko'], ['chat.html', 'Chat z Kicku'], ['now-playing.html', 'Spotify – Teraz hrá'], ['test/follow', 'TEST: pošle jeden follow alert do OBS (ďalšie: test/sub, test/resub, test/gift_sub, test/kicks, test/host, test/tip)'], ['camera-frame.html', 'V hre: rámik kamery + follower goal'], ['just-chatting-frame.html', 'Scéna Just Chatting'], ['starting-soon.html', 'Starting soon (TV)'], ['brb.html', 'BRB (TV)'], ['ending.html', 'Ending (TV)'], ['offline.html', 'Offline (TV) – nové'], ['alerts.html?test=1', 'TEST alertov (bez Kicku)'], ['chat.html?test=1', 'TEST chatu (bez Kicku)'], ['now-playing.html?test=1', 'TEST Teraz hrá (bez Spotify)']];
+  var t = document.getElementById('t'); pages.forEach(function (p) { var u = location.origin + '/' + p[0]; t.insertAdjacentHTML('beforeend', '<tr><td><a href="' + u + '">' + u + '</a></td><td>' + p[1] + '</td></tr>'); });
+  fetch('/status').then(function (r) { return r.json(); }).then(function (s) { var e = document.getElementById('st'); e.style.color = s.connected ? '#ffd23f' : '#ff7a7a'; e.textContent = 'relay: ' + (s.connected ? 'pripojené ku Kicku (' + s.channel + '), followerov: ' + s.followers : 'NIE JE pripojené ku Kicku'); });
+</script></body></html>

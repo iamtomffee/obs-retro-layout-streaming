@@ -1,0 +1,16 @@
+/* CRT TV scenes (starting / brb / ending / offline) - layer stack from Designer v5 dev/tv-scene.html */
+:root { --tile: 2884px; --v-back: 10; --v-mid: 20; --v-front: 40; }
+html, body { background: #0d0d0d; }
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #0d0d0d; }
+.screen { position: absolute; left: 268px; top: 74px; width: 1376px; height: 928px; overflow: hidden; }
+.layer { position: absolute; inset: 0; image-rendering: pixelated; background-repeat: repeat-x; background-position: 0 0; }
+.sky { background-image: var(--sky); }
+.stars { background-image: var(--stars); animation: twinkle 3.2s steps(1, end) infinite; }
+.clouds { background-size: var(--tile) 928px; will-change: background-position; }
+.back { background-image: var(--back); } .mid { background-image: var(--mid); } .front { background-image: var(--front); }
+@keyframes twinkle { 0%, 100% { opacity: 1 } 50% { opacity: .75 } }
+.dusk  { --sky: url(tv/dusk-sky.png);  --stars: url(tv/dusk-stars.png);  --back: url(tv/dusk-clouds-back.png);  --mid: url(tv/dusk-clouds-mid.png);  --front: url(tv/dusk-clouds-front.png); }
+.night { --sky: url(tv/night-sky.png); --stars: url(tv/night-stars.png); --back: url(tv/night-clouds-back.png); --mid: url(tv/night-clouds-mid.png); --front: url(tv/night-clouds-front.png); }
+#txt { position: absolute; left: 0; top: 0; }
+.glass { position: absolute; left: 0; top: 0; width: 1376px; height: 928px; pointer-events: none; }
+.bezel { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }

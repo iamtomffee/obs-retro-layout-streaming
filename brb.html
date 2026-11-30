@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><title>BRB · iamtomffee</title>
+<meta name="viewport" content="width=1920,height=1080">
+<!-- BRB scene: "Hneď som späť" + countdown "SPÄŤ O mm:ss" (timer=up = old "PREČ UŽ" counter, timer=0 = no timer).
+  OBS: Browser source, Local file, 1920x1080. Tick "Refresh browser when scene becomes active" (the timer also resets by itself).
+  Options (URL ?param or config.js 'brb.param'): min=5, timer=down|up|0, pill, done, title, sub, kicker, vb/vm/vf (cloud px/s), motion=0, lang=en
+  Design: retro CRT TV (Designer v5). Layers: sky, stars, clouds back/mid/front (scroll in 4 px steps), live text, glass, bezel. -->
+<link rel="stylesheet" href="assets/retro/retro.css">
+<link rel="stylesheet" href="assets/retro/tv.css">
+</head>
+<body data-scene="brb">
+<div id="stage">
+  <div class="screen dusk" id="screen">
+    <div class="layer sky"></div>
+    <div class="layer stars"></div>
+    <div class="layer clouds back"></div>
+    <div class="layer clouds mid"></div>
+    <div class="layer clouds front"></div>
+    <div id="txt"></div>
+    <img class="glass" src="assets/retro/tv/crt-glass.png" alt="">
+  </div>
+  <img class="bezel" src="assets/retro/tv/crt-bezel.png" alt="">
+</div>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/retro/retro.js"></script>
+<script src="assets/retro/tv.js"></script>
+</body></html>

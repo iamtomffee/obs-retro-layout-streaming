@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><title>Just Chatting frame</title>
+<meta name="viewport" content="width=1920,height=1080">
+<link rel="stylesheet" href="assets/retro/retro.css">
+<!-- Just Chatting layout (retro v6: Designer v4 layout, camera / Now Playing / goal in the v5 SUBTLE style).
+  Pixel-sky background with a TRANSPARENT camera window (default 1216x684 at 76,160) - put the GoPro UNDER this layer at exactly these numbers.
+  Chat messages come from the separate source chat.html (see SETUP-SK.md, "Chat JC"); this page draws the chat panel.
+  Live data (needs the relay): Now Playing (Spotify), last follower (if Kick sends the name); follower goal = same as camera-frame.
+  URL / config.js 'just-chatting-frame.<param>': camx camy camw camh, title (tab, default JUST CHATTING), channel,
+  chat=0 np=0 latest=0 goal=0 (hide panels), osd=0 (hide CH 04 / LIVE), label (goal), current target step live=0, bg=0 (no background, fully transparent) -->
+<style>
+  #bg { position: absolute; inset: 0; background: url(assets/retro/img/jc-bg.png) 0 0 / 1920px 1080px; image-rendering: pixelated; }
+  #ui { position: absolute; left: 0; top: 0; }
+</style></head>
+<body>
+<div id="bg"></div><div id="ui"></div>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/kick.js"></script>
+<script src="assets/retro/retro.js"></script>
+<script src="assets/retro/goal-data.js"></script>
+<script>
+(function () {
+  var P = PX.P, N = PX.N, EN = PX.LANG === 'en', J = 'Jersey 10', V = 'VT323';
+  var cx = N('camx', 76), cy = N('camy', 160), cw = N('camw', 1216), ch = N('camh', 684);
+  var CHAN = P('channel', 'iamtomffee'), TITLE = P('title', 'JUST CHATTING').toUpperCase();
+  var SHOW = { chat: P('chat', '1') !== '0', np: P('np', '1') !== '0', latest: P('latest', '1') !== '0', goal: P('goal', '1') !== '0', osd: P('osd', '1') !== '0' };
+  // background with a transparent camera window
+  var bg = document.getElementById('bg');
+  if (P('bg', '1') === '0') bg.style.display = 'none';
+  else {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><path fill-rule="evenodd" fill="white" d="M0 0H1920V1080H0Z ' + RX.stair(cx, cy, cw, ch, RX.S1) + '"/></svg>';
+    var url = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+    bg.style.webkitMaskImage = url; bg.style.maskImage = url; bg.style.webkitMaskSize = bg.style.maskSize = '1920px 1080px';
+  }
+  var state = { np: null, latest: null, goal: null };
+  try { state.latest = localStorage.getItem('tomffee.lastFollower'); } catch (e) {}
+  var ui = document.getElementById('ui');
+  function tab(x, y, label) { var w = RX.r4(RX.tw(label, J, 56) + 40); return '<path d="' + RX.stair(x, y, w, 56, RX.S3) + '" fill="#ffd23f"/>' + RX.text(x + 20, y + 48, label, J, 56, '#0d0d0d'); }
+  function draw() {
+    var o = '';
+    // logo + category tab
+    o += RX.text(64, 104, CHAN, J, 74.67, '#3b1d0e') + RX.text(64, 100, CHAN, J, 74.67, '#ffd23f', ' filter="url(#tglow)"');
+    o += tab(RX.r4(64 + RX.tw(CHAN, J, 74.67) + 32), 52, TITLE);
+    // camera (subtle) + OSD
+    o += RX.subtle(cx, cy, cw, ch);
+    if (SHOW.osd) {
+      o += RX.text(cx + 24, cy + 64, 'CH 04', V, 48, '#fff0c0', ' filter="url(#sglow)"');
+      var lx = cx + cw - 80;
+      o += '<path fill="#ffd23f" d="M' + (lx - 20) + ' ' + (cy + 32) + 'h8v4h4v8h-4v4h-8v-4h-4v-8h4z"/>' + RX.text(lx, cy + 64, 'LIVE', V, 48, '#fff0c0', ' filter="url(#sglow)"');
+    }
+    // chat panel (loud, as in the v4 design) - messages come from chat.html
+    if (SHOW.chat) o += RX.loud(1368, 160, 472, 684, { filter: 'glow' }) + tab(1392, 120, EN ? 'CHAT' : 'CHAT');
+    // now playing (subtle, no album art)
+    if (SHOW.np) {
+      o += RX.subtle(80, 908, 608, 104, { fill: true });
+      o += '<path d="' + RX.stair(88, 920, 80, 80, RX.S2) + '" fill="#2a1840"/>' + RX.note(106, 942, '#a68aca');
+      o += RX.text(192, 952, EN ? 'NOW PLAYING' : 'PRÁVE HRÁ', V, 40, '#ffd23f');
+      var np = state.np, t = np && np.title ? RX.fit(np.title, J, [56, 46.67], 400) : { s: EN ? 'nothing playing' : 'nič nehrá', size: 56 };
+      o += RX.text(192, 996, t.s, J, t.size, '#fff0c0');
+      if (np && np.artist) { var ax = Math.round(192 + RX.tw(t.s, J, t.size) + 16), a = RX.fit(np.artist, V, [40], 672 - ax); if (ax < 640) o += RX.text(ax, 996, a.s, V, 40, '#a68aca'); }
+    }
+    // last follower (loud)
+    if (SHOW.latest) {
+      o += RX.loud(752, 908, 504, 104, { filter: 'glow' }) + RX.text(768, 952, EN ? 'LATEST FOLLOWER' : 'POSLEDNÝ FOLLOWER', V, 40, '#ffd23f');
+      var ln = RX.fit(state.latest || '—', J, [56, 46.67, 37.33], 472); o += RX.text(768, 996, ln.s, J, ln.size, '#fff0c0');
+    }
+    // follower goal (subtle)
+    if (SHOW.goal && state.goal) {
+      var g = state.goal, lab = g.reached ? (EN ? 'GOAL REACHED!' : 'CIEĽ SPLNENÝ!') : P('label', EN ? 'GOAL: FOLLOWERS' : 'CIEĽ: FOLLOWERI'), cnt = g.current + ' / ' + g.target;
+      o += RX.subtle(1316, 908, 528, 104, { fill: true }) + RX.text(1336, 952, lab, V, 40, '#ffd23f') + RX.text(Math.round(1824 - RX.tw(cnt, V, 40)), 952, cnt, V, 40, '#fff0c0');
+      o += '<path d="' + RX.stair(1336, 968, 488, 32, RX.S2) + ' ' + RX.stair(1340, 972, 480, 24, RX.S1) + '" fill="#ffd23f" fill-rule="evenodd"/>';
+      var on = g.reached ? 10 : Math.floor(Math.min(1, g.current / g.target) * 10);
+      for (var i = 0; i < 10; i++) o += '<rect x="' + (1344 + Math.round(i * 428 / 9)) + '" y="976" width="44" height="16" fill="' + (i < on ? '#ffd23f' : '#2a2236') + '"/>';
+    }
+    ui.innerHTML = RX.svg(1920, 1080, o);
+  }
+  RX.fontsReady(function () {
+    draw();
+    if (SHOW.goal) RXGoal.watch(function (g) { state.goal = g; draw(); });
+    var RELAY = RXGoal.RELAY;
+    if (P('test', null)) { state.np = { title: 'Názov skladby', artist: 'Interpret' }; state.latest = P('user', 'marek_sk'); draw(); return; }
+    if (SHOW.np) (function poll() {
+      fetch(RELAY + '/now-playing.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+        var n = d && d.title && d.playing ? { title: d.title, artist: d.artist } : null;
+        if (JSON.stringify(n) !== JSON.stringify(state.np)) { state.np = n; draw(); }
+      }).catch(function () {}).then(function () { setTimeout(poll, 2000); });
+    })();
+    if (SHOW.latest) KickFeed.connect({ onEvent: function (ev) { if (ev.type === 'follow' && ev.user) { state.latest = ev.user; try { localStorage.setItem('tomffee.lastFollower', ev.user); } catch (e) {} draw(); } } });
+  });
+})();
+</script>
+</body></html>

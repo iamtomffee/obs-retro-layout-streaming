@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><title>Alerts</title>
+<meta name="viewport" content="width=1920,height=1080">
+<link rel="stylesheet" href="assets/retro/retro.css">
+<!-- Transparent alert layer (retro v6: vertical LOUD cards, own colour per type - Designer v5).
+  Needs kick-relay running (see SETUP-SK.md) - except ?test=1 which needs nothing.
+  ?test=1 (all types in a loop) | ?test=follow|sub|resub|gift_sub|kicks|host|reward|goal|tip (one type in a loop)
+  ?types=follow,sub,resub,gift_sub,kicks,host,reward,goal,tip   ?dur=5 (seconds)   ?sound=0   ?vol=0.6   ?lang=en|sk
+  ?pos=tl|tc|tr|bl|br (default from config.js)   ?margin=32   ?relay=http://127.0.0.1:8787   ?debug=1
+  ?goalalert=0  no "Cieľ splnený" alert when the follower goal is reached (uses config.js target / step)
+  Tips (Buy Me a Coffee via relay POST /bmc): ?tipsound=gift (default; any sounds/<name>.wav, e.g. sub or tip)   ?tipnote=0 hides the supporter's message
+  Icons: icons/follow.png sub.png resub.png gift.png raid.png kicks.png goal.png tip.png (144x144 slot; drop your bought emotes there, same names).
+  Sounds: sounds/<k>.wav  (follow, sub, gift, kicks, host; resub -> sub, reward -> follow, goal -> follow, tip -> gift) -->
+<style>
+  #wrap { position: absolute; width: 392px; height: 500px; display: none; transform-origin: 196px 264px; }
+  #wrap svg { position: absolute; left: 0; top: 0; }
+  #ic { position: absolute; left: 124px; top: 142px; width: 144px; height: 144px; object-fit: contain; image-rendering: pixelated; }
+  #wrap.show { display: block; animation: pop .3s steps(1, end) both; }
+  #wrap.hide { display: block; animation: out .3s steps(1, end) both; }
+  /* stepped pixel pop-in: 4 frames x 75 ms, then a 3-step fade out */
+  @keyframes pop { 0% { transform: scale(.25) } 25% { transform: scale(.5) } 50% { transform: scale(.75) } 75% { transform: scale(1.08) } 100% { transform: none } }
+  @keyframes out { 0% { opacity: 1 } 33% { opacity: .66 } 66% { opacity: .33 } 100% { opacity: 0 } }
+  #dbg { position: absolute; left: 8px; top: 8px; font: 16px VT323, monospace; color: #fff; background: #000a; padding: 4px 6px; display: none; }
+</style></head>
+<body>
+<div id="wrap"><div id="card"></div><img id="ic" alt=""></div>
+<div id="dbg"></div>
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/kick.js"></script>
+<script src="assets/retro/retro.js"></script>
+<script>
+(function () {
+  var P = PX.P, N = PX.N;
+  var LANG = PX.LANG, DUR = N('dur', 5) * 1000, VOL = Math.max(0, Math.min(1, N('vol', 0.6))), SOUND = P('sound', '1') !== '0';
+  var TEST = P('test', null), DEBUG = P('debug', '0') === '1';
+  var ON = (P('types', 'follow,sub,resub,gift_sub,kicks,host,reward,goal,tip')).split(',');
+  var wrap = document.getElementById('wrap'), card = document.getElementById('card'), ic = document.getElementById('ic');
+  var POS = P('pos', 'tr'), M = N('margin', 32), CW = 320, CH = 400;
+  // card outer edge sits M px from the screen edge (top: + 28 px room for the label tag)
+  var fromTop = POS.charAt(0) === 't', h = POS.charAt(1);
+  var cl = h === 'l' ? M : h === 'r' ? 1920 - M - CW : (1920 - CW) / 2, ct = fromTop ? M + 64 : 1080 - M - CH;
+  wrap.style.left = (cl - 36) + 'px'; wrap.style.top = (ct - 64) + 'px';
+
+  // colours from the Designer's v5 SVG: [frame/glow/tag, light spark, card fill, name extrude, label]
+  var STYLE = {
+    follow: ['#ff5c8a', '#ff9db9', '#311829', '#4d1c29', '#ff85a7'], sub: ['#a46bff', '#c8a6ff', '#251a38', '#31204d', '#bb90ff'],
+    resub: ['#e85ad8', '#f19ce8', '#2e1833', '#461b41', '#ee83e2'], gift: ['#5cc8ff', '#9ddeff', '#1c2638', '#1c3c4d', '#85d6ff'],
+    raid: ['#ff8a2a', '#ffb97f', '#311e1c', '#4d290d', '#ffa75f'], kicks: ['#53e06a', '#98eca6', '#1a2924', '#194320', '#7ee88f'],
+    goal: ['#ffd23f', '#ffe48c', '#31271f', '#4d3f13', '#ffdd6f'],
+    tip: ['#c9925a', '#e2bf98', '#2a1e1a', '#45301f', '#ddb187']   // Buy Me a Coffee tip: latte / coffee brown (not in the v5 design, built on the gift card)
+  };
+  // Slovak plurals: 1 sub / 2-4 suby / 5+ subov
+  function pl(n, a, b, c) { return n === 1 ? a : (n >= 2 && n <= 4 ? b : c); }
+  var TX = {
+    sk: { follow: ['FOLLOW', function () { return 'nový follower'; }], sub: ['SUB', function () { return 'nové predplatné'; }],
+      resub: ['RESUB', function (v) { return 'už ' + v.m + '. mesiac'; }], gift_sub: ['GIFT', function (v) { return 'daroval ' + v.n + ' ' + pl(v.n, 'sub', 'suby', 'subov'); }],
+      kicks: ['KICKS', function (v) { return 'poslal ' + v.n + ' Kicks'; }], host: ['RAID', function (v) { return v.n + ' ' + pl(v.n, 'divák', 'diváci', 'divákov'); }],
+      reward: ['ODMENA', function (v) { return v.t || 'odmena'; }], goal: ['CIEĽ', function () { return 'cieľ splnený!'; }], someone: 'Niekto super',
+      tip: ['TIP', function (v) {
+        if (v.kind === 'coffee' && v.c > 0) return 'kúpil ' + v.c + ' ' + pl(v.c, 'kávu', 'kávy', 'káv') + (v.money ? ' · ' + v.money : '');
+        if (v.kind === 'extra' && v.t) return 'kúpil ' + v.t;
+        if (v.kind === 'wishlist') return 'prispel ' + (v.money || 'na wishlist');
+        if (v.kind === 'member') return 'nový člen' + (v.t ? ' · ' + v.t : '');
+        if (v.kind === 'monthly') return 'mesačná podpora' + (v.money ? ' · ' + v.money : '');
+        return 'poslal ' + (v.money || 'tip'); }], coffeeTag: 'KÁVA' },
+    en: { follow: ['FOLLOW', function () { return 'new follower'; }], sub: ['SUB', function () { return 'new subscriber'; }],
+      resub: ['RESUB', function (v) { return 'month ' + v.m; }], gift_sub: ['GIFT', function (v) { return 'gifted ' + v.n + ' sub' + (v.n === 1 ? '' : 's'); }],
+      kicks: ['KICKS', function (v) { return 'sent ' + v.n + ' Kicks'; }], host: ['RAID', function (v) { return v.n + ' viewer' + (v.n === 1 ? '' : 's'); }],
+      reward: ['REWARD', function (v) { return v.t || 'reward'; }], goal: ['GOAL', function () { return 'goal reached!'; }], someone: 'Someone cool',
+      tip: ['TIP', function (v) {
+        if (v.kind === 'coffee' && v.c > 0) return 'bought ' + v.c + ' coffee' + (v.c === 1 ? '' : 's') + (v.money ? ' · ' + v.money : '');
+        if (v.kind === 'extra' && v.t) return 'bought ' + v.t;
+        if (v.kind === 'wishlist') return 'chipped in ' + (v.money || 'to the wishlist');
+        if (v.kind === 'member') return 'new member' + (v.t ? ' · ' + v.t : '');
+        if (v.kind === 'monthly') return 'monthly support' + (v.money ? ' · ' + v.money : '');
+        return 'sent ' + (v.money || 'a tip'); }], coffeeTag: 'COFFEE' }
+  }[LANG];
+  // event type -> [style + icons/<file>.png, sound]
+  var MAP = { follow: ['follow', 'follow'], sub: ['sub', 'sub'], resub: ['resub', 'sub'], gift_sub: ['gift', 'gift'], kicks: ['kicks', 'kicks'], host: ['raid', 'host'], reward: ['goal', 'follow'], goal: ['goal', 'follow'], tip: ['tip', P('tipsound', 'gift')] };
+  var ICONDIR = P('icons', 'icons');
+  var audio = {}; ['follow', 'sub', 'gift', 'kicks', 'host'].forEach(function (k) { var a = new Audio('sounds/' + k + '.wav'); a.preload = 'auto'; audio[k] = a; });
+  if (!audio[MAP.tip[1]] && /^[a-z0-9_-]+$/i.test(MAP.tip[1])) { audio[MAP.tip[1]] = new Audio('sounds/' + MAP.tip[1] + '.wav'); audio[MAP.tip[1]].preload = 'auto'; }  // tipsound=tip -> sounds/tip.wav
+  function money(n, cur) {
+    n = Number(n); if (!isFinite(n) || n <= 0) return '';
+    var whole = Math.round(n * 100) % 100 === 0;
+    try { return new Intl.NumberFormat(LANG === 'sk' ? 'sk-SK' : 'en-US', { style: 'currency', currency: cur || 'EUR', minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(n); }
+    catch (e) { return (whole ? n : n.toFixed(2)) + ' ' + (cur || ''); }
+  }
+  function play(k) { if (!SOUND) return; var a = audio[k]; if (!a) return; try { a.pause(); a.currentTime = 0; a.volume = VOL; var p = a.play(); if (p && p.catch) p.catch(function (e) { console.info('sound blocked:', e.message); }); window.__alertSound = (window.__alertSound || 0) + 1; } catch (e) {} }
+
+  function describe(ev) {
+    var d = TX[ev.type]; if (!d || !MAP[ev.type]) return null;
+    var v = { m: ev.months || 1, n: Number(ev.amount || ev.count || 1), t: ev.title || '' };
+    var name = ev.type === 'goal' ? (ev.current + ' / ' + ev.target) : (ev.user || TX.someone);
+    var tag = d[0], note = '';
+    if (ev.type === 'tip') {
+      v = { kind: ev.kind || 'tip', c: Number(ev.coffees) || 0, t: ev.title || '', money: money(ev.amount, ev.currency) };
+      if (v.kind === 'coffee') tag = TX.coffeeTag;
+      if (P('tipnote', '1') !== '0' && ev.text) note = String(ev.text);
+    }
+    return { style: MAP[ev.type][0], sound: MAP[ev.type][1], tag: tag, name: name, label: d[1](v), type: ev.type, note: note };
+  }
+  function cardSVG(a) {
+    var c = STYLE[a.style], J = 'Jersey 10', V = 'VT323', L = 36, T = 64, out = '';
+    var f = 'ag-' + a.style, defs = RX.shadow(f, 12, c[0], 0.85, 30);
+    out += '<path d="' + RX.stair(L + 12, T + 12, 296, 376, RX.S1) + '" fill="' + c[2] + '" fill-opacity="0.96"/>';
+    out += '<path d="' + RX.stair(L, T, 320, 400, RX.S3) + ' ' + RX.stair(L + 8, T + 8, 304, 384, RX.S1) + '" fill="' + c[0] + '" fill-rule="evenodd" filter="url(#' + f + ')"/>';
+    out += '<path d="' + RX.stair(L + 12, T + 12, 296, 376, RX.S1) + ' ' + RX.stair(L + 16, T + 16, 288, 368, RX.S1) + '" fill="' + c[0] + '" fill-rule="evenodd" fill-opacity="0.6"/>';
+    if (a.note) {   // tip with a supporter message: smaller name + label, message in up to 2 lines at the bottom (icon moves up 16 px)
+      var nm2 = RX.fit(a.name, J, [56, 44, 37.33], 272), lb2 = RX.fit(a.label, V, [32, 28], 272), ln = wrapNote('„' + a.note + '“', 264);
+      out += RX.ctext(196, T + 282, nm2.s, J, nm2.size, c[3]) + RX.ctext(196, T + 279, nm2.s, J, nm2.size, '#fff0c0');
+      out += RX.ctext(196, T + 316, lb2.s, V, lb2.size, c[4]);
+      ln.forEach(function (l, i) { out += RX.ctext(196, T + (ln.length === 1 ? 354 : 346 + i * 24), l, V, 24, '#fff0c0', ' fill-opacity="0.85"'); });
+    } else {
+    var nm = RX.fit(a.name, J, [74.67, 56, 37.33], 272), lb = RX.fit(a.label, V, a.type === 'tip' ? [40, 32, 28] : [40, 32], 280);
+    out += RX.ctext(196, T + 302, nm.s, J, nm.size, c[3]) + RX.ctext(196, T + 298, nm.s, J, nm.size, '#fff0c0');
+    out += RX.ctext(196, T + 350, lb.s, V, lb.size, c[4]);
+    }
+    var tw = RX.r4(RX.tw(a.tag, J, 56) + 48), tx = 196 - tw / 2;
+    out += '<path d="' + RX.stair(tx, T - 28, tw, 56, RX.S3) + '" fill="' + c[0] + '" filter="url(#' + f + ')"/>' + RX.ctext(196, T + 12, a.tag, J, 56, '#120e1a');
+    out += RX.spark(L + 314, T + 394, c[0]) + RX.spark(L + 2, T + 58, c[0]) + RX.spark(L + 250, T + 94, c[1]) + RX.spark(L + 70, T + 194, c[1]);
+    return RX.svg(392, 500, out, defs);
+  }
+  function wrapNote(str, maxW) {   // greedy word wrap into max 2 lines; the 2nd line ends with … when the message is longer
+    var V = 'VT323', words = str.split(' '), lines = [], cur = '', i;
+    for (i = 0; i < words.length; i++) {
+      var t = cur ? cur + ' ' + words[i] : words[i];
+      if (!cur || RX.tw(t, V, 24) <= maxW) { cur = t; continue; }
+      lines.push(cur); cur = words[i];
+      if (lines.length === 2) break;
+    }
+    if (lines.length < 2) { lines.push(cur); i = words.length; }
+    if (i < words.length) lines[1] = lines[1] + ' ' + words.slice(i).join(' ');
+    return lines.map(function (l) { return RX.fit(l, V, [24], maxW).s; });
+  }
+  window.__cardSVG = function (ev) { return cardSVG(describe(ev)); };
+
+  var queue = [], busy = false;
+  function show(a) {
+    busy = true;
+    card.innerHTML = cardSVG(a); ic.src = ICONDIR + '/' + a.style + '.png'; ic.style.top = a.note ? '126px' : '';
+    wrap.className = ''; void wrap.offsetWidth; wrap.className = 'show'; play(a.sound);
+    window.__lastAlert = a;
+    setTimeout(function () { wrap.className = 'hide'; setTimeout(function () { wrap.className = ''; busy = false; next(); }, 320); }, DUR);
+  }
+  function next() { if (busy || !queue.length) return; show(queue.shift()); }
+  function push(ev) { if (ON.indexOf(ev.type) < 0) return; var a = describe(ev); if (!a) return; if (queue.length > 20) queue.shift(); queue.push(a); next(); }
+  window.__pushAlert = push;
+
+  var SAMPLES = [
+    { type: 'follow', user: 'marek_sk' }, { type: 'sub', user: 'lucia' }, { type: 'resub', user: 'pixelpeto', months: 6 }, { type: 'gift_sub', user: 'jano_hra', count: 5 },
+    { type: 'host', user: 'nocnasova_sk', amount: 34 }, { type: 'kicks', user: 'zuzka', amount: 100, gift: 'Hype' }, { type: 'goal', current: 25, target: 25 }, { type: 'reward', user: 'marek_sk', title: 'Hydratuj sa!' },
+    { type: 'tip', kind: 'coffee', user: 'kavickar', amount: 15, currency: 'EUR', coffees: 3, text: 'Na kávu aj pre psov! Drž sa v rankede.' }
+  ];
+  RX.fontsReady(function () {
+    if (TEST) {
+      var list = TEST === '1' ? SAMPLES : SAMPLES.filter(function (s) { return s.type === TEST; }); if (!list.length) list = SAMPLES;
+      var i = 0; setTimeout(function fire() { var e = JSON.parse(JSON.stringify(list[i++ % list.length])); if (P('user', null)) e.user = P('user', null); push(e); setTimeout(fire, DUR + 1400); }, 600);
+    } else {
+      var dbg = document.getElementById('dbg'); if (DEBUG) dbg.style.display = 'block';
+      KickFeed.connect({ onEvent: function (ev) { if (ev.type !== 'chat' && ev.type !== 'followers' && ev.type !== 'delete' && ev.type !== 'clear') push(ev); }, onStatus: function (s) { dbg.textContent = 'relay: ' + s; window.__relay = s; } });
+      // follower goal reached -> "CIEĽ" alert (same target logic as the goal widget: config.js target, or next multiple of step)
+      if (P('goalalert', '1') !== '0') {
+        var prev = null, mt = parseFloat(P('target', '')), step = N('step', 10);
+        var tgt = function (c) { return !isNaN(mt) ? mt : (Math.floor(c / step) + 1) * step; }, goalT = null;
+        var poll = function () {
+          fetch(KickFeed.RELAY + '/followers', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+            var c = Number(d.count); if (d.count == null || !isFinite(c)) return;
+            if (prev === null) { prev = c; goalT = tgt(c); return; }
+            if (prev < goalT && c >= goalT) push({ type: 'goal', current: c, target: goalT });
+            if (c >= goalT && isNaN(mt)) goalT = tgt(c);
+            prev = c;
+          }).catch(function () {});
+        };
+        poll(); setInterval(poll, 30000);
+      }
+    }
+  });
+})();
+</script>
+</body></html>
