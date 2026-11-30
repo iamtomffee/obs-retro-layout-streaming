@@ -12,6 +12,8 @@
  *        node kick-relay.mjs --port 8787 --channel-id 141051782 --chatroom-id 140753795
  * Test:  open http://127.0.0.1:8787/test?type=follow&user=Tomas  (fires a fake alert)
  * Pages: http://127.0.0.1:8787/  lists every overlay as a URL you can paste into an OBS Browser Source
+ * Panel: http://127.0.0.1:8787/admin  live control panel (layout, theme, texts, tests, status). Changes go to settings.local.json and are
+ *        pushed to open overlays over a WebSocket (/live); 'save as defaults' writes config.layout.js. /admin, /api/* and /live are local only.
  * Tips:  POST /bmc  receives Buy Me a Coffee webhooks (x-signature-sha256 HMAC check) and shows a 'tip' alert.
  *        Requests that come through a tunnel (Cloudflare / ngrok) may ONLY reach /bmc and /kick; everything else answers 404.
  * Follow names: Kick's public live feed no longer sends the follower's name, so follows were only noticed by the follower
@@ -533,14 +535,54 @@ function flushLive() {
   catch (e) { log('! nastavenia panela sa nepodarilo ulozit: ' + e.message); }
 }
 const persistLive = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flushLive, 300); };
-const liveClients = new Map();   // SSE response -> { page, inst, preview, since }
+// Settings travel over a WebSocket (ws://127.0.0.1:8787/live), not SSE: browsers allow only 6 HTTP/1.1 connections per host and
+// OBS browser sources share that pool with the existing /events streams; WebSockets do not count against it.
+const liveClients = new Map();   // socket -> { page, inst, preview, since }
 const overlaysList = () => [...liveClients.values()].filter((c) => c.page !== 'admin').map((c) => ({ ...c }));
-function sseAll(event, data, onlyAdmin = false) {
-  const line = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
-  for (const [res, c] of liveClients) if (!onlyAdmin || c.page === 'admin') res.write(line);
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+function wsFrame(op, payload = '') {
+  const p = Buffer.from(payload), n = p.length;
+  let h;
+  if (n < 126) h = Buffer.from([0x80 | op, n]);
+  else if (n < 65536) h = Buffer.from([0x80 | op, 126, n >> 8, n & 255]);
+  else { h = Buffer.alloc(10); h[0] = 0x80 | op; h[1] = 127; h.writeBigUInt64BE(BigInt(n), 2); }
+  return Buffer.concat([h, p]);
 }
-const broadcastSettings = () => sseAll('settings', { live, layout });
-const broadcastOverlays = () => sseAll('overlays', overlaysList(), true);
+const wsSend = (sock, obj) => { if (!sock.destroyed && sock.writable) sock.write(wsFrame(1, JSON.stringify(obj))); };
+function wsAll(obj, onlyAdmin = false) { const f = wsFrame(1, JSON.stringify(obj)); for (const [sock, c] of liveClients) if ((!onlyAdmin || c.page === 'admin') && sock.writable) sock.write(f); }
+const broadcastSettings = () => wsAll({ type: 'settings', live, layout });
+const broadcastOverlays = () => wsAll({ type: 'overlays', list: overlaysList() }, true);
+const WS_ORIGIN = /^(file:\/\/.*|http:\/\/(absolute|127\.0\.0\.1|localhost)(:\d+)?)$/;
+function handleUpgrade(req, sock) {
+  const u = new URL(req.url, 'http://127.0.0.1'), origin = req.headers.origin, key = req.headers['sec-websocket-key'];
+  if (u.pathname !== '/live' || isExternal(req) || String(req.headers.upgrade || '').toLowerCase() !== 'websocket' || !key || (origin && origin !== 'null' && !WS_ORIGIN.test(origin))) {
+    sock.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n'); return;
+  }
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + createHash('sha1').update(key + WS_GUID).digest('base64') + '\r\n\r\n');
+  sock.setNoDelay(true);
+  const info = { page: String(u.searchParams.get('page') || '').slice(0, 60), inst: String(u.searchParams.get('inst') || '').slice(0, 600), preview: u.searchParams.get('preview') === '1', since: Date.now() };
+  liveClients.set(sock, info);
+  wsSend(sock, { type: 'settings', live, layout });
+  if (info.page === 'admin') wsSend(sock, { type: 'overlays', list: overlaysList() }); else broadcastOverlays();
+  let buf = Buffer.alloc(0);
+  sock.on('data', (d) => {   // clients send nothing but control frames; answer close and ping
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 2) {
+      const op = buf[0] & 15, masked = buf[1] & 128; let len = buf[1] & 127, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; } else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      if (len > 65536) { sock.destroy(); return; }
+      if (masked) off += 4;
+      if (buf.length < off + len) return;
+      let payload = buf.subarray(off, off + len);
+      if (masked) { const m = buf.subarray(off - 4, off); payload = Buffer.from(payload.map((b, i) => b ^ m[i & 3])); }
+      buf = buf.subarray(off + len);
+      if (op === 8) { sock.end(wsFrame(8)); return; }
+      if (op === 9) sock.write(wsFrame(10, payload));
+    }
+  });
+  const bye = () => { if (liveClients.delete(sock) && info.page !== 'admin') broadcastOverlays(); };
+  sock.on('close', bye); sock.on('error', bye);
+}
 fs.watchFile(LAYOUT_JS, { interval: 2000 }, () => { const l = readLayout(); if (JSON.stringify(l) !== JSON.stringify(layout)) { layout = l; log('config.layout.js sa zmenil, posielam overlayom'); broadcastSettings(); } });
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (saveTimer) flushLive(); process.exit(0); });
 function cfgPublic() {   // config.js only (never config.local.js), secret-looking keys removed
@@ -601,7 +643,7 @@ function handleApi(u, req, res) {   // local only (tunnel requests never get her
   });
 }
 
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   const external = isExternal(req);
   if (u.pathname === '/bmc') return handleBmc(req, res, external);
@@ -612,16 +654,7 @@ http.createServer((req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (u.pathname === '/admin') { res.writeHead(302, { Location: '/admin/' }); return res.end(); }
   if (u.pathname === '/settings.local.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(liveJs()); }
-  if (u.pathname === '/live') {   // control-panel settings stream for overlays (and the panel itself: page=admin)
-    res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    res.write('retry: 2000\n\n');
-    res.write('event: settings\ndata: ' + JSON.stringify({ live, layout }) + '\n\n');
-    const info = { page: String(u.searchParams.get('page') || '').slice(0, 60), inst: String(u.searchParams.get('inst') || '').slice(0, 600), preview: u.searchParams.get('preview') === '1', since: Date.now() };
-    liveClients.set(res, info);
-    if (info.page === 'admin') res.write('event: overlays\ndata: ' + JSON.stringify(overlaysList()) + '\n\n'); else broadcastOverlays();
-    req.on('close', () => { liveClients.delete(res); if (info.page !== 'admin') broadcastOverlays(); });
-    return;
-  }
+  if (u.pathname === '/live') { res.writeHead(426, { 'Content-Type': 'text/plain', Upgrade: 'websocket' }); return res.end('websocket only'); }
   if (u.pathname === '/events') {
     res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write('retry: 2000\n\n');
@@ -649,9 +682,11 @@ http.createServer((req, res) => {
     publish(ev); return res.end(JSON.stringify({ sent: ev }));
   }
   res.end(JSON.stringify({ ok: true, pages: 'http://127.0.0.1:' + PORT + '/', endpoints: ['/events', '/followers', '/status', '/now-playing.json', '/test/follow', '/test?type=follow|sub|resub|gift_sub|kicks|host|reward|tip|chat&user=Name', 'POST /bmc', 'POST /kick', '/kick/login', '/kick/status', '/admin (control panel)', '/live', '/api/settings', '/api/status'] }));
-}).listen(PORT, '127.0.0.1', () => { log('Relay bezi na http://127.0.0.1:' + PORT + '  (kanal: ' + SLUG + ')'); })
+});
+server.on('upgrade', handleUpgrade);
+server.listen(PORT, '127.0.0.1', () => { log('Relay bezi na http://127.0.0.1:' + PORT + '  (kanal: ' + SLUG + ')'); })
   .on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? '\nPort ' + PORT + ' uz pouziva iny program (mozno uz bezi relay?).\n' : e); process.exit(1); });
-setInterval(() => { for (const res of clients) res.write(': ping\n\n'); for (const res of liveClients.keys()) res.write(': ping\n\n'); }, 15000);
+setInterval(() => { for (const res of clients) res.write(': ping\n\n'); for (const sock of liveClients.keys()) if (sock.writable) sock.write(wsFrame(9)); }, 15000);
 
 await pollChannel(true);
 if (state.followers !== null) log('Followeri teraz:', state.followers);

@@ -231,9 +231,16 @@
       var f = frame(w[0]);
       if (f && f.getAttribute('data-src') === w[1]) { keep[w[0]] = 1; return; }
       if (f) f.remove();
-      f = el('iframe', { 'data-id': w[0], 'data-src': w[1], src: '/' + w[1], tabindex: '-1', title: w[0] }); framesEl.appendChild(f); keep[w[0]] = 1;
+      f = el('iframe', { 'data-id': w[0], 'data-src': w[1], src: '/' + w[1], tabindex: '-1', title: w[0] }); f.addEventListener('load', pushFrames); framesEl.appendChild(f); keep[w[0]] = 1;
     });
     Array.prototype.forEach.call(framesEl.querySelectorAll('iframe'), function (f) { if (!keep[f.getAttribute('data-id')]) f.remove(); });
+  }
+  // preview frames (?preview=1) have no connection of their own: the panel pushes its (optimistic) state straight into them
+  var lastPush = '';
+  function pushFrames(force) {
+    var js = JSON.stringify({ live: S.live, layout: S.layout });
+    if (js === lastPush && force !== true && !(force && force.type === 'load')) return; lastPush = js;
+    Array.prototype.forEach.call(framesEl.querySelectorAll('iframe'), function (f) { try { var px = f.contentWindow.PX; if (px && px.setLive) px.setLive(JSON.parse(js)); } catch (e) {} });
   }
   function renderBackdrop() { var h = SCENES[ui.scene].backdrop(); if (backdrop.__h !== h) { backdrop.innerHTML = h; backdrop.__h = h; } }
   function layerVisible(L) { return !L.vis || on(L.vis); }
@@ -490,13 +497,19 @@
   function toast(msg, err) { var t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(function () { t.className = 'toast'; }, 2600); }
 
   // ---------------------------------------------------------------- render loop
-  function refresh() { ui.updaters.forEach(function (u) { u(); }); renderBackdrop(); renderHandles(); renderLayerList(); renderChips(); $('#undo').disabled = !undoStack.length; }
+  function refresh() { pushFrames(); ui.updaters.forEach(function (u) { u(); }); renderBackdrop(); renderHandles(); renderLayerList(); renderChips(); $('#undo').disabled = !undoStack.length; }
   function renderAll() { renderSceneTabs(); buildFrames(); renderSideTabs(); renderSide(); refresh(); }
   setInterval(function () { if (!ui.dragging) renderHandles(); }, 500);
 
-  var es = new EventSource('/live?page=admin');
-  es.addEventListener('settings', function (m) { if (ui.dragging || ui.inflight || sendT) return; var d = JSON.parse(m.data); S.live = norm(d.live); S.layout = norm(d.layout); refresh(); });
-  es.addEventListener('overlays', function (m) { S.overlays = JSON.parse(m.data); renderChips(); });
+  (function connect() {   // settings changed elsewhere (another panel tab, save-defaults, git pull of config.layout.js) + overlay list
+    var ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/live?page=admin');
+    ws.onmessage = function (m) {
+      var d; try { d = JSON.parse(m.data); } catch (e) { return; }
+      if (d.type === 'settings' && !ui.dragging && !ui.inflight && !sendT) { S.live = norm(d.live); S.layout = norm(d.layout); refresh(); }
+      else if (d.type === 'overlays') { S.overlays = d.list || []; renderChips(); }
+    };
+    ws.onclose = function () { setTimeout(connect, 2000); };
+  })();
   fetch('/api/settings', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
     S.live = norm(j.live); S.layout = norm(j.layout); S.config = j.config || {}; S.overlays = j.overlays || []; S.loaded = true;
     if (!SCENES[ui.scene]) ui.scene = 'gaming';

@@ -14,7 +14,7 @@ cp config.local.example.js config.local.js   # then fill in your secrets (see be
 node relay/kick-relay.mjs                    # or double-click relay/start-relay.command
 ```
 
-Open <http://127.0.0.1:8787/>: it lists every overlay URL to paste into an OBS Browser Source (1920x1080).
+Open <http://127.0.0.1:8787/>: it lists every overlay URL to paste into an OBS Browser Source (1920x1080). The live control panel is at <http://127.0.0.1:8787/admin> (see below).
 Public webhook tunnel (optional): double-click `relay/start-tunnel.command` (Cloudflare named tunnel `tips.tomffee.com`, ingress limited to `^/(bmc|kick)$`).
 
 Quick checks: `http://127.0.0.1:8787/test/follow` (also `sub`, `resub`, `gift_sub`, `kicks`, `host`, `reward`, `tip`), `http://127.0.0.1:8787/status`, `http://127.0.0.1:8787/now-playing.json`, `http://localhost:8787/kick/status`.
@@ -32,6 +32,21 @@ cp "$OLD.bak/relay/kick-token.json" "$OLD/relay/" 2>/dev/null   # keeps the Kick
 
 Then copy your secrets from the old `config.js` into `config.local.js` (and any other tuned values into `config.js`). URL sources (`http://127.0.0.1:8787/...`) do not care about the path at all.
 
+## Live control panel
+
+With the relay running, open **<http://127.0.0.1:8787/admin>** on the Mac (local only: tunnel requests to `/admin`, `/api/*` and `/live` get 404, the Cloudflare ingress still only allows `^/(bmc|kick)$`).
+
+- **Scenes** "V hre" (camera frame + goal, chat, Now Playing, alert), "Just Chatting" (camera window, logo/tab, chat panel, the *Chat JC* source, Now Playing, latest follower, goal) and "TV scény" (texts of starting/brb/ending/offline). The preview is a 1920x1080 canvas with the **real overlay pages** in iframes; drag a layer to move it, drag its bottom-right corner to resize, arrow keys nudge (4 px grid, Alt = 1 px, Shift = 40 px), Cmd/Ctrl+Z undoes.
+- **Inspector**: numeric x/y/w/h/scale, visibility, sizes, fonts; **Téma** (accent / frame / text / box colours, box opacity, presets, language); **Alerty** (per-type colour, tag and label text, duration, volume, sound, position, test buttons); **Texty** (all titles/labels); **Stav** (Kick, Spotify, BMC, Kick webhook, connected overlays, last events, test buttons).
+- Every change is pushed instantly to all open overlays over a WebSocket (`ws://127.0.0.1:8787/live`, not SSE: it does not use up the browser's 6-connections-per-host limit that OBS sources share with the alert/chat streams), no source reload. Overlays opened as OBS **Local file** cannot reach the relay from Chromium, so they re-read `settings.local.js` + `config.layout.js` next to them once a second instead (same effect, ~1 s delay).
+- **Persistence**: live changes go to `settings.local.json` (+ generated `settings.local.js`), both gitignored. **Uložiť ako predvolené** ("save as defaults") merges them into **`config.layout.js`**, which is committed: tune, save, `git commit config.layout.js`. **Export / Import** download/upload the whole layout as JSON; **Vynulovať** drops all live changes.
+
+Settings order (highest first): panel override for one exact source URL (used for *Chat JC*, whose OBS URL carries its own `x/y/w/h/size`) > URL parameter > panel live (`settings.local.js`) > `config.layout.js` > `config.js` > built-in default. Without the panel the two extra files are absent/empty and this is exactly the previous behaviour; with defaults every overlay renders pixel-identical to the imported pack.
+
+Changing `lang` (or `channel`) makes open overlays reload themselves once; everything else applies in place (TV countdowns keep running unless you change their minutes/timer).
+
+New optional keys (also usable in `config.js` / URL): `camera-frame.goaldx/goaldy`, `alerts.x/y/scale`, `alerts.color.<follow|sub|resub|gift|raid|kicks|goal|tip>`, `alerts.tag.<type>`, `alerts.label.<type>` (`{n} {m} {t} {money}`), `just-chatting-frame.logox/logoy/chatx/chaty/chatw/chath/npx/npy/latestx/latesty/goalx/goaly/logo/chattab/nplabel/latestlabel`, `nplabel`, `donelabel`, `<page>.visible`, `theme.primary/gold/cream/ink/bgop`.
+
 ## Secrets
 
 Never put secrets into `config.js` (it is committed). `config.local.js` is gitignored and is loaded by the relay **on top of** `config.js` (re-read on every use, no restart):
@@ -41,7 +56,7 @@ Never put secrets into `config.js` (it is committed). `config.local.js` is gitig
 | `bmc.secret` | Buy Me a Coffee webhook signing secret (or env `BMC_SECRET`) |
 | `kick.clientId`, `kick.clientSecret` | Kick developer app (or env `KICK_CLIENT_ID` / `KICK_CLIENT_SECRET`) |
 
-The relay never serves `config.local.js` over HTTP and overlay pages never load it. Also gitignored: `relay/kick-token.json` (Kick OAuth token), `.env`, `node_modules/`, `.DS_Store`.
+The relay never serves `config.local.js` over HTTP and overlay pages never load it. Also gitignored: `relay/kick-token.json` (Kick OAuth token), `settings.local.json` / `settings.local.js` (panel live state), `.env`, `node_modules/`, `.DS_Store`.
 
 ## What is in here
 
@@ -54,6 +69,7 @@ The relay never serves `config.local.js` over HTTP and overlay pages never load 
 - `panels/` – 640x160 Kick panels (sources in `panels/zdroj/`), `icons/`, `sounds/`, `botrix-assets/`
 - `config.js` – all non-secret settings (Slovak comments); every setting can also be given as URL parameter (`page.key` or `key` in config.js, `?key=` in the URL; the URL wins)
 - `relay/kick-relay.mjs` – serves the files on `http://127.0.0.1:8787`, Kick realtime → SSE `/events`, Spotify via AppleScript → `/now-playing.json`, `POST /bmc` (HMAC `x-signature-sha256`), `POST /kick` (Kick `channel.followed` webhook, RSA signature) + `/kick/login` OAuth 2.1 PKCE, `/test/<type>`. Requests coming through a tunnel may only reach `/bmc` and `/kick`.
+- `admin/` – the live control panel (served by the relay at `/admin`), `config.layout.js` – layout/theme saved from the panel (committed)
 - `tools/` – dev scripts (preview renders, sound/asset generators), `previews/` – screenshots
 
 Fonts: Jersey 10 + VT323 + Barlow Condensed (SIL OFL, bundled in `assets/retro/fonts/`). Colours: ink `#120e1a`, yellow `#ffd23f`, gold `#c9a227`, cream `#fff0c0`.

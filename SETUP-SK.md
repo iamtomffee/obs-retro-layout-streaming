@@ -40,6 +40,36 @@ Ak si mal secrets v starom `config.js`, presuň ich sem. Relay ťa na to upozorn
 
 ---
 
+## Ovládací panel – úpravy naživo (nové)
+
+Polohu, veľkosť, farby a texty overlayov meníš **naživo počas streamu**, bez úprav súborov a bez „Refresh cache“.
+
+1. Spusti `relay` (`start-relay.command`) ako vždy.
+2. V prehliadači na Macu otvor **http://127.0.0.1:8787/admin** (odkaz je aj na http://127.0.0.1:8787). Panel je len pre tvoj Mac, cez tunel `tips.tomffee.com` sa k nemu nikto nedostane.
+3. Hore vyber scénu: **V hre**, **Just Chatting** alebo **TV scény**. V náhľade 1920×1080 sú naozajstné overlaye.
+4. **Ťahaj vrstvu myšou** (kamera, goal, chat, Teraz hrá, alert…), roh vpravo dole mení veľkosť. Šípky posúvajú o 4 px (Alt = 1 px, Shift = 40 px). Presné čísla napíšeš vpravo v záložke **Vrstva**. Oko v zozname vrstiev ich skryje/ukáže. **Späť** = Cmd+Z.
+5. Zmena sa hneď prejaví v OBS (aj v zdrojoch cez Local file, tam asi o 1 sekundu).
+
+Záložky vpravo:
+- **Téma** – hlavná žltá farba, zlatá na rámikoch, farba textu a pozadia boxov, priehľadnosť boxov, hotové palety, jazyk (zmena jazyka overlaye raz obnoví).
+- **Alerty** – farba, štítok (napr. FOLLOW) a popis pre každý typ alertu, dĺžka, hlasitosť, zvuk, poloha, **testovacie tlačidlá** (follow, sub, gift, raid, Kicks, tip, cieľ…).
+- **Texty** – nadpisy Starting soon, BRB, Ending, Offline, Just Chatting, goal.
+- **Stav** – či je relay pripojený ku Kicku, Spotify, Buy Me a Coffee secret, Kick webhook, ktoré overlaye sú otvorené, posledné udalosti, testy.
+
+**Ukladanie:** každá zmena sa hneď uloží do `settings.local.json` (nie je v gite), takže prežije aj reštart relay a OBS.
+- **Uložiť ako predvolené** zapíše aktuálny stav do `config.layout.js`. Ten je v gite – vyladené rozloženie potom commitneš (`git add config.layout.js && git commit -m "layout"`).
+- **Export / Import** – celé nastavenie ako jeden JSON súbor (záloha, prenos na iný Mac).
+- **Vynulovať** – zmaže živé zmeny, vráti sa stav z `config.layout.js` / `config.js`.
+- Pri každom poli je **↺** = vrátiť predvolenú hodnotu.
+
+**Čo v OBS meniť: nič.** Adresy a súbory ostávajú rovnaké. Keď panel nikdy neotvoríš, všetko vyzerá a funguje presne ako doteraz.
+
+**Chat JC** (chat v Just Chatting s adresou `…/chat.html?x=1400&y=184&w=424&h=648&size=44&max=8&bg=0`) má v paneli vlastnú vrstvu „Chat správy (Chat JC)“. Zmeny v nej majú prednosť pred číslami v adrese a herný chat neovplyvnia. Tlačidlo „Prispôsobiť správy chatu panelu“ ich zarovná do rámu CHAT.
+
+**Pozor na kameru:** keď v paneli zmeníš polohu/veľkosť kamery, nastav rovnaké čísla aj v OBS pre GoPro (Edit Transform), panel hýbe len rámikom.
+
+---
+
 ## 0. Čo je v balíčku
 
 | Súbor | Na čo to je | Potrebuje internet / program? |
@@ -58,6 +88,8 @@ Ak si mal secrets v starom `config.js`, presuň ich sem. Relay ťa na to upozorn
 | `panels/` | obrázky panelov pod Kick kanál (640×160, texty sú zatiaľ vzorové) | – |
 | `config.js` | **hlavný súbor nastavení** (názov kanála, goal, texty…), je v gite | – |
 | `config.local.js` | tvoje tajné hodnoty (secrets), **nie je v gite**, vzor `config.local.example.js` | – |
+| `admin/` | ovládací panel na http://127.0.0.1:8787/admin (úpravy naživo) | `relay` |
+| `config.layout.js` | rozloženie a farby uložené z panela („Uložiť ako predvolené“), je v gite | – |
 | `relay/` | malý pomocný program pre alerty, chat, Spotify a Buy Me a Coffee tipy (`start-tunnel.command`) | potrebuje Node.js (tipy aj `cloudflared`) |
 | `botrix-assets/` | žlté ikony a jemné zvuky pre BotRix alerty | – |
 | `previews/` | náhľady, ako to vyzerá | – |
@@ -411,6 +443,8 @@ Otvor Finder → **Applications (Aplikácie)**.
 |---|---|
 | Biela alebo čierna plocha namiesto scény | Zdroj má iný rozmer. Daj **1920×1080** a v scéne **Cmd+F** (Fit to screen). |
 | Zmenil som súbor alebo `config.js`, ale OBS ukazuje starý stav | Pravý klik na zdroj → **Properties** → **Refresh cache of current page**. |
+| Zmenil som `config.js`, ale nič sa nestalo | Hodnotu asi prepisuje ovládací panel (živá zmena alebo `config.layout.js`). V paneli klikni pri poli na **↺** alebo **Vynulovať**. Poradie: adresa > panel > `config.layout.js` > `config.js`. |
+| Zmena v paneli sa v OBS neprejaví | Beží `relay`? Zdroj s adresou v ňom môže mať parameter s rovnakým menom (adresa má prednosť) – v paneli je karta **Stav → Pripojené overlaye**. Zdroje cez Local file sa obnovia asi do 1 s, ak nie, daj **Refresh cache**. |
 | Písmo nie je pixelové | Nepresúvaj samotný `.html` bez priečinka `assets`. Musia ostať spolu. |
 | V alerte je prázdne miesto namiesto ikony | V `icons/` chýba súbor so správnym názvom (viď `icons/README-SK.txt`). |
 | Karta „Teraz hrá“ sa neukáže | Beží `relay` aj Spotify aplikácia a hrá skladba (nie pauza)? Povolil si macOS „Automatizácia → Terminal → Spotify“ (kapitola 6b)? Otvor `http://127.0.0.1:8787/now-playing.json` a pozri `state` a `error`. |

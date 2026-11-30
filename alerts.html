@@ -8,6 +8,8 @@
   ?types=follow,sub,resub,gift_sub,kicks,host,reward,goal,tip   ?dur=5 (seconds)   ?sound=0   ?vol=0.6   ?lang=en|sk
   ?pos=tl|tc|tr|bl|br (default from config.js)   ?margin=32   ?relay=http://127.0.0.1:8787   ?debug=1
   ?goalalert=0  no "Cieľ splnený" alert when the follower goal is reached (uses config.js target / step)
+  Control panel keys: x, y (card top-left, overrides pos/margin), scale, color.<follow|sub|resub|gift|raid|kicks|goal|tip>, tag.<type>, label.<type> ({n} {m} {t} {money}), visible=0
+  ?pin=follow  one static card without sound (control-panel preview)
   Tips (Buy Me a Coffee via relay POST /bmc): ?tipsound=gift (default; any sounds/<name>.wav, e.g. sub or tip)   ?tipnote=0 hides the supporter's message
   Icons: icons/follow.png sub.png resub.png gift.png raid.png kicks.png goal.png tip.png (144x144 slot; drop your bought emotes there, same names).
   Sounds: sounds/<k>.wav  (follow, sub, gift, kicks, host; resub -> sub, reward -> follow, goal -> follow, tip -> gift) -->

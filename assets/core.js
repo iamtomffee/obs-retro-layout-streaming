@@ -217,24 +217,37 @@
     var a = txt.indexOf('{', i), z = txt.lastIndexOf('}');
     try { return a > 0 && z > a ? JSON.parse(txt.slice(a, z + 1)) : null; } catch (e) { return undefined; }
   }
+  var wsOpen = false, polling = false;
   function pollFiles() {
+    if (wsOpen) { polling = false; return; }
     var base = location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, ''), get = function (f) { return fetch(base + f + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }); };
     Promise.all([get('settings.local.js'), get('config.layout.js')]).then(function (t) {
       var lv = fromJs(t[0], 'PACK_LIVE'), ly = fromJs(t[1], 'PACK_LAYOUT');
-      if (lv !== undefined && ly !== undefined) setLive({ live: lv, layout: ly });
+      if (lv !== undefined && ly !== undefined && !wsOpen) setLive({ live: lv, layout: ly });
       setTimeout(pollFiles, 1000);
-    }, function () { /* file:// pages cannot fetch: saved settings still apply on the next refresh */ });
+    }, function () { polling = false; /* file:// pages cannot fetch: saved settings still apply on the next refresh */ });
   }
+  // WebSocket, not EventSource: OBS browser sources share Chromium's 6-connections-per-host limit with the /events streams.
+  // Panel preview frames (?preview=1) get their settings pushed by the panel itself.
   function connectLive() {
-    if (typeof EventSource === 'undefined' || Q.get('panel') === '0') return;
-    var es = new EventSource(RELAY + '/live?page=' + encodeURIComponent(PAGE) + '&inst=' + encodeURIComponent(INST || '') + (Q.has('preview') ? '&preview=1' : ''));
-    es.addEventListener('settings', function (m) { try { setLive(JSON.parse(m.data)); } catch (e) { console.warn('bad settings', e); } });
-    es.onerror = function () { if (es.readyState === 2 && !window.__livePoll) { window.__livePoll = true; pollFiles(); } };
-    window.__liveES = es;
+    if (Q.has('preview') || typeof WebSocket === 'undefined' || Q.get('panel') === '0') return;
+    var ws, opened = false;
+    try { ws = new WebSocket(RELAY.replace(/^http/, 'ws') + '/live?page=' + encodeURIComponent(PAGE) + '&inst=' + encodeURIComponent(INST || '')); }
+    catch (e) { ws = null; }
+    function retry() {
+      wsOpen = false;
+      if (!opened && location.origin !== RELAY && !polling) { polling = true; pollFiles(); }
+      setTimeout(connectLive, opened ? 1000 : 5000);
+    }
+    if (!ws) return retry();
+    ws.onopen = function () { opened = wsOpen = true; };
+    ws.onmessage = function (m) { var d; try { d = JSON.parse(m.data); } catch (e) { return; } if (d.type === 'settings') setLive(d); };
+    ws.onclose = retry;
+    window.__liveWS = ws;
   }
   applyGlobal();
   connectLive();
 
   window.PX = { LANG: LANG, T: T, translate: translate, onActive: onActive, P: P, N: N, B: B, esc: esc, rng: rng, ambient: ambient, ticker: ticker, frame: frame, icon: icon, ICONS: ICONS, SPARK: SPARK,
-    get: lookup, PAGE: PAGE, INST: INST, PREVIEW: Q.has('preview'), RELAY: RELAY, onLive: onLive, reloadOn: reloadOn, theme: theme, recolor: recolor, bgop: bgop, mix: mix };
+    get: lookup, PAGE: PAGE, INST: INST, PREVIEW: Q.has('preview'), RELAY: RELAY, onLive: onLive, setLive: setLive, reloadOn: reloadOn, theme: theme, recolor: recolor, bgop: bgop, mix: mix };
 })();
