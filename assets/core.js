@@ -2,13 +2,38 @@
 (function () {
   'use strict';
   var Q = new URLSearchParams(location.search);
-  // Settings order: URL parameter > config.js ("page.key" first, then "key") > built-in default
-  var CFG = window.PACK_CONFIG || {}, PAGE = location.pathname.split('/').pop().replace(/\.html$/, '');
-  function raw(k) {
+  // Settings order (highest first):
+  //   control-panel override for this exact source URL (settings.local.js / config.layout.js "inst")
+  //   > URL parameter
+  //   > control-panel live settings (settings.local.js) > saved layout (config.layout.js) > config.js
+  //     (in each of these: "page.key" first, then "key")
+  //   > built-in default
+  // Without the control panel the two extra files are absent and this is exactly the old order (URL > config.js > default).
+  var CFG = window.PACK_CONFIG || {}, PAGE = location.pathname.split('/').pop().replace(/\.html$/, '') || 'index';
+  var PREFIX = { 'now-playing': ['nowPlaying', 'now-playing'] }[PAGE] || [PAGE];
+  function layer(o) { o = o || {}; return { values: o.values || {}, inst: o.inst || {} }; }
+  var LIVE = layer(window.PACK_LIVE), LAYOUT = layer(window.PACK_LAYOUT);
+  var NOKEY = { test: 1, preview: 1, pin: 1, debug: 1, relay: 1, panel: 1, testdur: 1 };
+  // canonical id of this source = page + its URL parameters (sorted, without test/debug params); null when the URL has none
+  var INST = (function () {
+    var ps = []; Q.forEach(function (v, k) { if (!NOKEY[k]) ps.push([k, v]); });
+    if (!ps.length) return null;
+    ps.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0; });
+    return PAGE + '?' + ps.map(function (p) { return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]); }).join('&');
+  })();
+  function set(v) { return !(v === undefined || v === null || v === ''); }
+  function lookup(k, prefixes, bare) {
+    var i, j, v, L = [LIVE, LAYOUT];
+    if (INST) for (i = 0; i < 2; i++) { var o = L[i].inst[INST]; if (o && set(o[k])) return String(o[k]); }
     if (Q.has(k)) return Q.get(k);
-    var v = CFG[PAGE + '.' + k]; if (v === undefined) v = CFG[k];
-    return (v === undefined || v === null || v === '') ? null : String(v);
+    var vals = [LIVE.values, LAYOUT.values, CFG];
+    for (i = 0; i < vals.length; i++) {
+      for (j = 0; j < prefixes.length; j++) { v = vals[i][prefixes[j] + '.' + k]; if (set(v)) return String(v); }
+      if (bare !== false) { v = vals[i][k]; if (set(v)) return String(v); }
+    }
+    return null;
   }
+  function raw(k) { return lookup(k, PREFIX, true); }
   function P(k, d) { var v = raw(k); return v === null ? d : v; }
   function N(k, d) { var v = parseFloat(raw(k)); return isNaN(v) ? d : v; }
   function B(k, d) { var v = raw(k); if (v === null) return d; v = v.toLowerCase(); return !(v === '0' || v === 'false' || v === 'no' || v === 'off'); }
@@ -148,5 +173,68 @@
     parent.appendChild(f); return f;
   }
 
-  window.PX = { LANG: LANG, T: T, translate: translate, onActive: onActive, P: P, N: N, B: B, esc: esc, rng: rng, ambient: ambient, ticker: ticker, frame: frame, icon: icon, ICONS: ICONS, SPARK: SPARK };
+  // ---------- theme (control panel / config.js 'theme.*'); defaults = the original retro palette ----------
+  var PAL = { primary: '#ffd23f', gold: '#c9a227', cream: '#fff0c0', ink: '#120e1a' };
+  function hex(k, d) { var v = String(raw(k) || '').trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d; }
+  function mix(a, b, t) { var A = parseInt(a.slice(1), 16), B2 = parseInt(b.slice(1), 16), o = '#'; [16, 8, 0].forEach(function (s) { var x = Math.round(((A >> s) & 255) * (1 - t) + ((B2 >> s) & 255) * t); o += (x < 16 ? '0' : '') + x.toString(16); }); return o; }
+  var THEME = null;
+  function theme() {
+    if (THEME) return THEME;
+    var t = { primary: hex('theme.primary', PAL.primary), gold: hex('theme.gold', PAL.gold), cream: hex('theme.cream', PAL.cream), ink: hex('theme.ink', PAL.ink) };
+    var op = parseFloat(raw('theme.bgop')); t.bgop = isNaN(op) ? 1 : Math.max(0, Math.min(1.5, op));
+    var map = {}, changed = false;
+    Object.keys(PAL).forEach(function (k) { if (t[k] !== PAL[k]) { map[PAL[k].slice(1)] = t[k]; changed = true; } });
+    if (t.primary !== PAL.primary) map['3b1d0e'] = mix(t.primary, '#000000', 0.78);   // dark extrude under yellow titles follows the accent
+    t.map = changed ? map : null; THEME = t; return t;
+  }
+  var RECOLOR = /#(ffd23f|c9a227|fff0c0|120e1a|3b1d0e)(?![0-9a-f])/gi;
+  function recolor(s) { var m = theme().map; return m ? String(s).replace(RECOLOR, function (c) { return m[c.slice(1).toLowerCase()] || c; }) : s; }
+  function bgop(v) { var t = theme().bgop; return t === 1 ? v : Math.min(1, Math.round(v * t * 1000) / 1000); }
+
+  // ---------- live settings from the relay control panel (SSE /live). Silent when the relay is not running. ----------
+  var RELAY = Q.get('relay') || (/^http:\/\/(127\.0\.0\.1|localhost)/.test(location.origin) ? location.origin : 'http://127.0.0.1:8787');
+  var liveFns = [], reloadKeys = ['lang', 'channel'];
+  function applyGlobal() {
+    var t = theme(), r = document.documentElement.style;
+    r.setProperty('--y', t.primary); r.setProperty('--gold', t.gold); r.setProperty('--cream', t.cream); r.setProperty('--ink', t.ink);
+    r.visibility = B('visible', true) ? '' : 'hidden';
+  }
+  function onLive(fn) { liveFns.push(fn); }
+  function reloadOn(keys) { reloadKeys = reloadKeys.concat(keys); }
+  function snap() { return reloadKeys.map(function (k) { return raw(k); }).join('\u0001'); }
+  function setLive(d) {
+    var before = JSON.stringify([LIVE, LAYOUT]), keysBefore = snap();
+    LIVE = layer(d.live); LAYOUT = layer(d.layout);
+    if (JSON.stringify([LIVE, LAYOUT]) === before) return;
+    if (snap() !== keysBefore) { location.reload(); return; }
+    THEME = null; applyGlobal();
+    liveFns.forEach(function (fn) { try { fn(); } catch (e) { console.warn('live update failed', e); } });
+  }
+  // OBS "Local file" sources (origin http://absolute) may not reach the relay (Chromium blocks public -> loopback requests).
+  // Then the page re-reads its sibling files settings.local.js + config.layout.js (same origin, written by the relay) every second.
+  function fromJs(txt, name) {
+    var i = txt ? txt.indexOf('window.' + name) : -1; if (i < 0) return null;
+    var a = txt.indexOf('{', i), z = txt.lastIndexOf('}');
+    try { return a > 0 && z > a ? JSON.parse(txt.slice(a, z + 1)) : null; } catch (e) { return undefined; }
+  }
+  function pollFiles() {
+    var base = location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, ''), get = function (f) { return fetch(base + f + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }); };
+    Promise.all([get('settings.local.js'), get('config.layout.js')]).then(function (t) {
+      var lv = fromJs(t[0], 'PACK_LIVE'), ly = fromJs(t[1], 'PACK_LAYOUT');
+      if (lv !== undefined && ly !== undefined) setLive({ live: lv, layout: ly });
+      setTimeout(pollFiles, 1000);
+    }, function () { /* file:// pages cannot fetch: saved settings still apply on the next refresh */ });
+  }
+  function connectLive() {
+    if (typeof EventSource === 'undefined' || Q.get('panel') === '0') return;
+    var es = new EventSource(RELAY + '/live?page=' + encodeURIComponent(PAGE) + '&inst=' + encodeURIComponent(INST || '') + (Q.has('preview') ? '&preview=1' : ''));
+    es.addEventListener('settings', function (m) { try { setLive(JSON.parse(m.data)); } catch (e) { console.warn('bad settings', e); } });
+    es.onerror = function () { if (es.readyState === 2 && !window.__livePoll) { window.__livePoll = true; pollFiles(); } };
+    window.__liveES = es;
+  }
+  applyGlobal();
+  connectLive();
+
+  window.PX = { LANG: LANG, T: T, translate: translate, onActive: onActive, P: P, N: N, B: B, esc: esc, rng: rng, ambient: ambient, ticker: ticker, frame: frame, icon: icon, ICONS: ICONS, SPARK: SPARK,
+    get: lookup, PAGE: PAGE, INST: INST, PREVIEW: Q.has('preview'), RELAY: RELAY, onLive: onLive, reloadOn: reloadOn, theme: theme, recolor: recolor, bgop: bgop, mix: mix };
 })();

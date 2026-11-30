@@ -28,30 +28,38 @@
 <div id="wrap"><div id="card"></div></div>
 <div id="dbg"></div>
 <script src="config.js"></script>
+<script src="config.layout.js"></script>
+<script src="settings.local.js"></script>
 <script src="assets/core.js"></script>
 <script src="assets/retro/retro.js"></script>
 <script>
 (function () {
   var P = PX.P, N = PX.N;
-  // option lookup: ?name=  >  config.js nowPlaying.name  >  config.js now-playing.name  >  default
-  var CFGX = window.PACK_CONFIG || {}, QX = new URLSearchParams(location.search);
-  function C(k, d) { if (QX.has(k)) return QX.get(k); var v = CFGX['nowPlaying.' + k]; if (v === undefined || v === null || v === '') return P(k, d); return String(v); }
-  function CN(k, d) { var v = parseFloat(C(k, '')); return isNaN(v) ? d : v; }
-  var card = document.getElementById('card'), wrap = document.getElementById('wrap'), POS = C('pos', 'tl'), TEST = P('test', null) !== null, DEBUG = P('debug', '0') === '1';
-  var SIZE = ({ mini: 1, compact: 1, full: 1 })[C('size', 'mini')] ? C('size', 'mini') : 'mini';
-  var LOUD = C('frame', 'subtle') === 'loud';
-  var SCALE = Math.max(0.3, Math.min(3, CN('scale', 1))), MARGIN = CN('margin', 32), OX = CN('x', MARGIN), OY = CN('y', MARGIN);
-  var HIDEPAUSE = C('hidepause', '1') !== '0', SHOW = CN('show', 0) * 1000;
+  // option lookup (core.js): panel override for this URL > ?name= > nowPlaying.name > now-playing.name > name (panel live > config.layout.js > config.js) > default
+  var C = P, CN = N;
+  var card = document.getElementById('card'), wrap = document.getElementById('wrap'), TEST = P('test', null) !== null, DEBUG = P('debug', '0') === '1';
+  var SIZE, LOUD, HIDEPAUSE, SHOW, KICK, E, BGOP, BGC, USEART;
   var RELAY = P('relay', /^http:\/\/(127\.0\.0\.1|localhost)/.test(location.origin) ? location.origin : 'http://127.0.0.1:8787');
-  var top = POS.charAt(0) !== 'b', left = POS.charAt(1) === 'l', sd = top ? '-' : '';
-  wrap.style[top ? 'top' : 'bottom'] = OY + 'px'; wrap.style[left ? 'left' : 'right'] = OX + 'px';
-  wrap.style.transformOrigin = (top ? 'top ' : 'bottom ') + (left ? 'left' : 'right'); wrap.style.transform = 'scale(' + SCALE + ')';
-  var st = document.createElement('style'); st.textContent = '@keyframes npin{0%{transform:translateY(' + sd + '48px);opacity:.33}25%{transform:translateY(' + sd + '32px);opacity:.66}50%{transform:translateY(' + sd + '16px);opacity:1}75%{transform:translateY(' + sd + '4px)}100%{transform:none}}'; document.head.appendChild(st);
+  var st = document.createElement('style'); document.head.appendChild(st);
+  function conf() {   // runs again on every control-panel change
+    var POS = C('pos', 'tl');
+    SIZE = ({ mini: 1, compact: 1, full: 1 })[C('size', 'mini')] ? C('size', 'mini') : 'mini';
+    LOUD = C('frame', 'subtle') === 'loud';
+    var SCALE = Math.max(0.3, Math.min(3, CN('scale', 1))), MARGIN = CN('margin', 32), OX = CN('x', MARGIN), OY = CN('y', MARGIN);
+    HIDEPAUSE = C('hidepause', '1') !== '0'; SHOW = CN('show', 0) * 1000;
+    var top = POS.charAt(0) !== 'b', left = POS.charAt(1) === 'l', sd = top ? '-' : '';
+    wrap.style.top = wrap.style.bottom = wrap.style.left = wrap.style.right = '';
+    wrap.style[top ? 'top' : 'bottom'] = OY + 'px'; wrap.style[left ? 'left' : 'right'] = OX + 'px';
+    wrap.style.transformOrigin = (top ? 'top ' : 'bottom ') + (left ? 'left' : 'right'); wrap.style.transform = 'scale(' + SCALE + ')';
+    st.textContent = '@keyframes npin{0%{transform:translateY(' + sd + '48px);opacity:.33}25%{transform:translateY(' + sd + '32px);opacity:.66}50%{transform:translateY(' + sd + '16px);opacity:1}75%{transform:translateY(' + sd + '4px)}100%{transform:none}}';
+    KICK = C('nplabel', PX.LANG === 'en' ? 'NOW PLAYING' : 'PRÁVE HRÁ');
+    E = LOUD ? 12 : 4;   // frame edge outside the fill area (the box we position = outer frame edge)
+    BGOP = PX.bgop(Math.max(0, Math.min(1, CN('bgop', LOUD ? 0.92 : 0.8)))); BGC = '#' + String(C('bg', '0d0d0d')).replace(/[^0-9a-f]/gi, '').slice(0, 6);
+    USEART = C('art', '1') !== '0';
+  }
+  conf();
   var dbg = document.getElementById('dbg'); if (DEBUG) dbg.style.display = 'block';
-  var KICK = PX.LANG === 'en' ? 'NOW PLAYING' : 'PRÁVE HRÁ', J = 'Jersey 10', V = 'VT323';
-  var E = LOUD ? 12 : 4;   // frame edge outside the fill area (the box we position = outer frame edge)
-  var BGOP = Math.max(0, Math.min(1, CN('bgop', LOUD ? 0.92 : 0.8))), BGC = '#' + String(C('bg', '0d0d0d')).replace(/[^0-9a-f]/gi, '').slice(0, 6);
-  var USEART = C('art', '1') !== '0', TF = 'NP Title', AF = 'NP Text';
+  var J = 'Jersey 10', V = 'VT323', TF = 'NP Title', AF = 'NP Text';
 
   function frame(w, h) {
     return LOUD ? RX.loud(E, E, w, h, { filter: 'glow', fill: BGC, fillOpacity: BGOP })
@@ -95,7 +103,7 @@
     if (SIZE !== 'full' || !cur) return;
     var p = base.pos + (base.playing ? (Date.now() - base.at) / 1000 : 0), r = base.dur > 0 ? Math.max(0, Math.min(1, p / base.dur)) : 0, on = Math.round(r * 12);
     var g = card.querySelector('#segs'), tm = card.querySelector('#time'); if (!g) return;
-    if (on !== lastSeg) { lastSeg = on; var s = ''; for (var i = 0; i < 12; i++) s += '<rect x="' + (E + 120 + i * 20) + '" y="' + (E + 92) + '" width="16" height="8" fill="' + (i < on ? '#ffd23f' : '#2a2236') + '"/>'; g.innerHTML = s; }
+    if (on !== lastSeg) { lastSeg = on; var s = ''; for (var i = 0; i < 12; i++) s += '<rect x="' + (E + 120 + i * 20) + '" y="' + (E + 92) + '" width="16" height="8" fill="' + (i < on ? '#ffd23f' : '#2a2236') + '"/>'; g.innerHTML = PX.recolor(s); }
     var ts = mmss(p); if (ts !== lastTime) { lastTime = ts; tm.textContent = ts; }
   }
   // preload the cover so a broken / slow URL falls back to the note icon instead of an empty square
@@ -121,6 +129,10 @@
     } else if (!shown && SHOW === 0) { setShown(true); }
   }
   (function frameLoop() { progress(); requestAnimationFrame(frameLoop); })();
+  PX.onLive(function () {
+    conf();
+    if (cur && shown) { var d = cur; withArt(d.art, function (art) { if (cur !== d) return; window.__npArt = art; build(d, art); progress(); }); }
+  });
 
   var ready = function (fn) { RX.fontsReady(function () { var f = document.fonts; if (f && f.load) Promise.all([f.load('22px "NP Title"'), f.load('20px "NP Text"')]).then(fn, fn); else fn(); }); };
   ready(function () {

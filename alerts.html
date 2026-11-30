@@ -17,6 +17,7 @@
   #ic { position: absolute; left: 124px; top: 142px; width: 144px; height: 144px; object-fit: contain; image-rendering: pixelated; }
   #wrap.show { display: block; animation: pop .3s steps(1, end) both; }
   #wrap.hide { display: block; animation: out .3s steps(1, end) both; }
+  #wrap.pin { display: block; }
   /* stepped pixel pop-in: 4 frames x 75 ms, then a 3-step fade out */
   @keyframes pop { 0% { transform: scale(.25) } 25% { transform: scale(.5) } 50% { transform: scale(.75) } 75% { transform: scale(1.08) } 100% { transform: none } }
   @keyframes out { 0% { opacity: 1 } 33% { opacity: .66 } 66% { opacity: .33 } 100% { opacity: 0 } }
@@ -26,30 +27,44 @@
 <div id="wrap"><div id="card"></div><img id="ic" alt=""></div>
 <div id="dbg"></div>
 <script src="config.js"></script>
+<script src="config.layout.js"></script>
+<script src="settings.local.js"></script>
 <script src="assets/core.js"></script>
 <script src="assets/kick.js"></script>
 <script src="assets/retro/retro.js"></script>
 <script>
 (function () {
   var P = PX.P, N = PX.N;
-  var LANG = PX.LANG, DUR = N('dur', 5) * 1000, VOL = Math.max(0, Math.min(1, N('vol', 0.6))), SOUND = P('sound', '1') !== '0';
-  var TEST = P('test', null), DEBUG = P('debug', '0') === '1';
-  var ON = (P('types', 'follow,sub,resub,gift_sub,kicks,host,reward,goal,tip')).split(',');
+  var LANG = PX.LANG;
+  function DUR() { return N('dur', 5) * 1000; }
+  var TEST = P('test', null), DEBUG = P('debug', '0') === '1', PIN = P('pin', null);
   var wrap = document.getElementById('wrap'), card = document.getElementById('card'), ic = document.getElementById('ic');
-  var POS = P('pos', 'tr'), M = N('margin', 32), CW = 320, CH = 400;
-  // card outer edge sits M px from the screen edge (top: + 28 px room for the label tag)
-  var fromTop = POS.charAt(0) === 't', h = POS.charAt(1);
-  var cl = h === 'l' ? M : h === 'r' ? 1920 - M - CW : (1920 - CW) / 2, ct = fromTop ? M + 64 : 1080 - M - CH;
-  wrap.style.left = (cl - 36) + 'px'; wrap.style.top = (ct - 64) + 'px';
+  var CW = 320, CH = 400;
+  function place() {   // runs again on every control-panel change
+    var POS = P('pos', 'tr'), M = N('margin', 32);
+    // card outer edge sits M px from the screen edge (top: + 28 px room for the label tag); x / y (control panel) = card top-left
+    var fromTop = POS.charAt(0) === 't', h = POS.charAt(1);
+    var cl = h === 'l' ? M : h === 'r' ? 1920 - M - CW : (1920 - CW) / 2, ct = fromTop ? M + 64 : 1080 - M - CH;
+    cl = N('x', cl); ct = N('y', ct);
+    wrap.style.left = (cl - 36) + 'px'; wrap.style.top = (ct - 64) + 'px';
+    var sc = Math.max(0.3, Math.min(3, N('scale', 1))); wrap.style.scale = sc === 1 ? '' : String(sc);
+  }
+  place();
 
   // colours from the Designer's v5 SVG: [frame/glow/tag, light spark, card fill, name extrude, label]
-  var STYLE = {
+  var STYLE0 = {
     follow: ['#ff5c8a', '#ff9db9', '#311829', '#4d1c29', '#ff85a7'], sub: ['#a46bff', '#c8a6ff', '#251a38', '#31204d', '#bb90ff'],
     resub: ['#e85ad8', '#f19ce8', '#2e1833', '#461b41', '#ee83e2'], gift: ['#5cc8ff', '#9ddeff', '#1c2638', '#1c3c4d', '#85d6ff'],
     raid: ['#ff8a2a', '#ffb97f', '#311e1c', '#4d290d', '#ffa75f'], kicks: ['#53e06a', '#98eca6', '#1a2924', '#194320', '#7ee88f'],
     goal: ['#ffd23f', '#ffe48c', '#31271f', '#4d3f13', '#ffdd6f'],
     tip: ['#c9925a', '#e2bf98', '#2a1e1a', '#45301f', '#ddb187']   // Buy Me a Coffee tip: latte / coffee brown (not in the v5 design, built on the gift card)
   };
+  // control panel / config.js 'alerts.color.<style>' = main colour of a card type; the other 4 shades are derived from it
+  function styleOf(s) {
+    var c = String(P('color.' + s, '') || '').trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(c) || c === STYLE0[s][0]) return STYLE0[s];
+    return [c, PX.mix(c, '#ffffff', 0.4), PX.mix(c, '#120e1a', 0.86), PX.mix(c, '#120e1a', 0.72), PX.mix(c, '#ffffff', 0.25)];
+  }
   // Slovak plurals: 1 sub / 2-4 suby / 5+ subov
   function pl(n, a, b, c) { return n === 1 ? a : (n >= 2 && n <= 4 ? b : c); }
   var TX = {
@@ -87,24 +102,26 @@
     try { return new Intl.NumberFormat(LANG === 'sk' ? 'sk-SK' : 'en-US', { style: 'currency', currency: cur || 'EUR', minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(n); }
     catch (e) { return (whole ? n : n.toFixed(2)) + ' ' + (cur || ''); }
   }
-  function play(k) { if (!SOUND) return; var a = audio[k]; if (!a) return; try { a.pause(); a.currentTime = 0; a.volume = VOL; var p = a.play(); if (p && p.catch) p.catch(function (e) { console.info('sound blocked:', e.message); }); window.__alertSound = (window.__alertSound || 0) + 1; } catch (e) {} }
+  function play(k) { if (PIN || PX.PREVIEW || P('sound', '1') === '0') return; var a = audio[k]; if (!a) return; try { a.pause(); a.currentTime = 0; a.volume = Math.max(0, Math.min(1, N('vol', 0.6))); var p = a.play(); if (p && p.catch) p.catch(function (e) { console.info('sound blocked:', e.message); }); window.__alertSound = (window.__alertSound || 0) + 1; } catch (e) {} }
 
   function describe(ev) {
     var d = TX[ev.type]; if (!d || !MAP[ev.type]) return null;
     var v = { m: ev.months || 1, n: Number(ev.amount || ev.count || 1), t: ev.title || '' };
     var name = ev.type === 'goal' ? (ev.current + ' / ' + ev.target) : (ev.user || TX.someone);
-    var tag = d[0], note = '';
+    var tag = P('tag.' + ev.type, d[0]), note = '';
     if (ev.type === 'tip') {
       v = { kind: ev.kind || 'tip', c: Number(ev.coffees) || 0, t: ev.title || '', money: money(ev.amount, ev.currency) };
       if (v.kind === 'coffee') tag = TX.coffeeTag;
       if (P('tipnote', '1') !== '0' && ev.text) note = String(ev.text);
     }
-    return { style: MAP[ev.type][0], sound: MAP[ev.type][1], tag: tag, name: name, label: d[1](v), type: ev.type, note: note };
+    var label = P('label.' + ev.type, null);   // own text, {n} {m} {t} {money} are replaced
+    label = label === null ? d[1](v) : label.replace(/\{(n|m|t|money)\}/g, function (_, k) { return k === 'money' ? (v.money || '') : (v[k] === undefined ? '' : v[k]); });
+    return { style: MAP[ev.type][0], sound: MAP[ev.type][1], tag: tag, name: name, label: label, type: ev.type, note: note };
   }
   function cardSVG(a) {
-    var c = STYLE[a.style], J = 'Jersey 10', V = 'VT323', L = 36, T = 64, out = '';
+    var c = styleOf(a.style), J = 'Jersey 10', V = 'VT323', L = 36, T = 64, out = '';
     var f = 'ag-' + a.style, defs = RX.shadow(f, 12, c[0], 0.85, 30);
-    out += '<path d="' + RX.stair(L + 12, T + 12, 296, 376, RX.S1) + '" fill="' + c[2] + '" fill-opacity="0.96"/>';
+    out += '<path d="' + RX.stair(L + 12, T + 12, 296, 376, RX.S1) + '" fill="' + c[2] + '" fill-opacity="' + RX.bg(0.96) + '"/>';
     out += '<path d="' + RX.stair(L, T, 320, 400, RX.S3) + ' ' + RX.stair(L + 8, T + 8, 304, 384, RX.S1) + '" fill="' + c[0] + '" fill-rule="evenodd" filter="url(#' + f + ')"/>';
     out += '<path d="' + RX.stair(L + 12, T + 12, 296, 376, RX.S1) + ' ' + RX.stair(L + 16, T + 16, 288, 368, RX.S1) + '" fill="' + c[0] + '" fill-rule="evenodd" fill-opacity="0.6"/>';
     if (a.note) {   // tip with a supporter message: smaller name + label, message in up to 2 lines at the bottom (icon moves up 16 px)
@@ -142,10 +159,10 @@
     card.innerHTML = cardSVG(a); ic.src = ICONDIR + '/' + a.style + '.png'; ic.style.top = a.note ? '126px' : '';
     wrap.className = ''; void wrap.offsetWidth; wrap.className = 'show'; play(a.sound);
     window.__lastAlert = a;
-    setTimeout(function () { wrap.className = 'hide'; setTimeout(function () { wrap.className = ''; busy = false; next(); }, 320); }, DUR);
+    setTimeout(function () { wrap.className = 'hide'; setTimeout(function () { wrap.className = ''; busy = false; next(); }, 320); }, DUR());
   }
   function next() { if (busy || !queue.length) return; show(queue.shift()); }
-  function push(ev) { if (ON.indexOf(ev.type) < 0) return; var a = describe(ev); if (!a) return; if (queue.length > 20) queue.shift(); queue.push(a); next(); }
+  function push(ev) { if (P('types', 'follow,sub,resub,gift_sub,kicks,host,reward,goal,tip').split(',').indexOf(ev.type) < 0 || !PX.B('visible', true)) return; var a = describe(ev); if (!a) return; if (queue.length > 20) queue.shift(); queue.push(a); next(); }
   window.__pushAlert = push;
 
   var SAMPLES = [
@@ -153,23 +170,30 @@
     { type: 'host', user: 'nocnasova_sk', amount: 34 }, { type: 'kicks', user: 'zuzka', amount: 100, gift: 'Hype' }, { type: 'goal', current: 25, target: 25 }, { type: 'reward', user: 'marek_sk', title: 'Hydratuj sa!' },
     { type: 'tip', kind: 'coffee', user: 'kavickar', amount: 15, currency: 'EUR', coffees: 3, text: 'Na kávu aj pre psov! Drž sa v rankede.' }
   ];
+  function pinned() {   // ?pin=<type>: one static card for the control-panel preview (no sound, no relay)
+    var t = PIN === 'raid' ? 'host' : PIN, e = SAMPLES.filter(function (s) { return s.type === t; })[0] || SAMPLES[0];
+    var a = describe(JSON.parse(JSON.stringify(e))); if (!a) return;
+    card.innerHTML = cardSVG(a); ic.src = ICONDIR + '/' + a.style + '.png'; ic.style.top = a.note ? '126px' : ''; wrap.className = 'pin'; window.__lastAlert = a;
+  }
+  PX.onLive(function () { place(); if (PIN) pinned(); });
   RX.fontsReady(function () {
+    if (PIN) { pinned(); return; }
     if (TEST) {
       var list = TEST === '1' ? SAMPLES : SAMPLES.filter(function (s) { return s.type === TEST; }); if (!list.length) list = SAMPLES;
-      var i = 0; setTimeout(function fire() { var e = JSON.parse(JSON.stringify(list[i++ % list.length])); if (P('user', null)) e.user = P('user', null); push(e); setTimeout(fire, DUR + 1400); }, 600);
+      var i = 0; setTimeout(function fire() { var e = JSON.parse(JSON.stringify(list[i++ % list.length])); if (P('user', null)) e.user = P('user', null); push(e); setTimeout(fire, DUR() + 1400); }, 600);
     } else {
       var dbg = document.getElementById('dbg'); if (DEBUG) dbg.style.display = 'block';
       KickFeed.connect({ onEvent: function (ev) { if (ev.type !== 'chat' && ev.type !== 'followers' && ev.type !== 'delete' && ev.type !== 'clear') push(ev); }, onStatus: function (s) { dbg.textContent = 'relay: ' + s; window.__relay = s; } });
       // follower goal reached -> "CIEĽ" alert (same target logic as the goal widget: config.js target, or next multiple of step)
       if (P('goalalert', '1') !== '0') {
-        var prev = null, mt = parseFloat(P('target', '')), step = N('step', 10);
-        var tgt = function (c) { return !isNaN(mt) ? mt : (Math.floor(c / step) + 1) * step; }, goalT = null;
+        var prev = null;
+        var tgt = function (c) { var mt = parseFloat(P('target', '')), step = N('step', 10); return !isNaN(mt) ? mt : (Math.floor(c / step) + 1) * step; }, goalT = null;
         var poll = function () {
           fetch(KickFeed.RELAY + '/followers', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
             var c = Number(d.count); if (d.count == null || !isFinite(c)) return;
             if (prev === null) { prev = c; goalT = tgt(c); return; }
             if (prev < goalT && c >= goalT) push({ type: 'goal', current: c, target: goalT });
-            if (c >= goalT && isNaN(mt)) goalT = tgt(c);
+            if (c >= goalT && isNaN(parseFloat(P('target', '')))) goalT = tgt(c);
             prev = c;
           }).catch(function () {});
         };

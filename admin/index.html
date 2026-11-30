@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8">
+<title>Ovládací panel · tomffee overlays</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span>tomffee <b>live panel</b></div>
+  <div class="chips" id="chips"></div>
+  <div class="actions">
+    <button class="btn ghost" id="undo" title="Späť (Cmd/Ctrl+Z)" disabled>↶ Späť</button>
+    <button class="btn ghost" id="export" title="Stiahnuť všetky nastavenia ako JSON">Export</button>
+    <label class="btn ghost" title="Načítať JSON z exportu">Import<input type="file" id="import" accept=".json,application/json" hidden></label>
+    <button class="btn ghost" id="reset-all" title="Zmazať všetky živé zmeny (späť na config.layout.js / config.js)">Vynulovať</button>
+    <button class="btn primary" id="save-defaults" title="Zapísať aktuálny stav do config.layout.js (je v gite)">Uložiť ako predvolené</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="left">
+    <nav class="tabs" id="scene-tabs"></nav>
+    <div class="stage-wrap" id="stage-wrap">
+      <div class="stage" id="stage">
+        <div class="stage-inner" id="stage-inner">
+          <div class="backdrop" id="backdrop"></div>
+          <div id="frames"></div>
+          <div id="handles"></div>
+        </div>
+      </div>
+    </div>
+    <div class="stage-bar">
+      <label class="tog"><input type="checkbox" id="snap" checked> Mriežka 4 px</label>
+      <label class="tog"><input type="checkbox" id="show-handles" checked> Rámčeky vrstiev</label>
+      <span class="hint">Ťahaj vrstvu myšou, roh vpravo dole mení veľkosť. Šípky = 4 px (Alt = 1 px, Shift = 40 px).</span>
+      <span class="spacer"></span>
+      <span class="coords" id="coords"></span>
+    </div>
+    <div class="layers" id="layers"></div>
+  </section>
+
+  <aside class="right">
+    <nav class="tabs small" id="side-tabs">
+      <button data-tab="layer" class="on">Vrstva</button>
+      <button data-tab="theme">Téma</button>
+      <button data-tab="alerts">Alerty</button>
+      <button data-tab="texts">Texty</button>
+      <button data-tab="status">Stav</button>
+    </nav>
+    <div class="side" id="side"></div>
+  </aside>
+</main>
+<div class="toast" id="toast"></div>
+<script src="panel.js"></script>
+</body></html>
