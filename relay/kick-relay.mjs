@@ -12,6 +12,8 @@
  *        node kick-relay.mjs --port 8787 --channel-id 141051782 --chatroom-id 140753795
  * Test:  open http://127.0.0.1:8787/test?type=follow&user=Tomas  (fires a fake alert)
  * Pages: http://127.0.0.1:8787/  lists every overlay as a URL you can paste into an OBS Browser Source
+ * Panel: http://127.0.0.1:8787/admin  live control panel (layout, theme, texts, tests, status). Changes go to settings.local.json and are
+ *        pushed to open overlays over a WebSocket (/live); 'save as defaults' writes config.layout.js. /admin, /api/* and /live are local only.
  * Tips:  POST /bmc  receives Buy Me a Coffee webhooks (x-signature-sha256 HMAC check) and shows a 'tip' alert.
  *        Requests that come through a tunnel (Cloudflare / ngrok) may ONLY reach /bmc and /kick; everything else answers 404.
  * Follow names: Kick's public live feed no longer sends the follower's name, so follows were only noticed by the follower
@@ -54,6 +56,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------- SSE hub ----------
 const clients = new Set();
 const history = []; // last chat messages, replayed to a freshly opened chat.html
+const recent = [];  // last alert-type events, shown in the control panel
 let BROADCASTER_ID = (KNOWN[SLUG] && KNOWN[SLUG].userId) || 0;   // Kick user id of the channel owner (needed for the official webhook subscription)
 const state = { channel: SLUG, channelId: CHANNEL_ID, chatroomId: CHATROOM_ID, followers: null, connected: false, subscribed: 0, lastEvent: null, started: Date.now(), counts: {}, kickWebhook: 'off' };
 
@@ -62,6 +65,8 @@ function publish(ev, { replay = false } = {}) {
   state.counts[ev.type] = (state.counts[ev.type] || 0) + 1;
   state.lastEvent = ev.type;
   if (ev.type === 'chat') { history.push(ev); if (history.length > 20) history.shift(); }
+  else if (!['followers', 'delete', 'clear', 'ban', 'live', 'offline'].includes(ev.type)) { recent.unshift({ type: ev.type, user: ev.user || null, source: ev.source || null, ts: ev.ts }); if (recent.length > 12) recent.pop(); }
+  if (ev.source === 'bmc') state.bmcLast = ev.ts;
   const line = 'data: ' + JSON.stringify(ev) + '\n\n';
   for (const res of clients) res.write(line);
   if (ev.type !== 'chat' && ev.type !== 'followers' && ev.type !== 'delete') log('[' + ev.type.toUpperCase() + ']', ev.user || '', ev.amount || ev.count || ev.text || '');
@@ -260,10 +265,10 @@ if (NP_ENABLED) { setInterval(pollSpotify, 2000); pollSpotify(); log('Spotify "n
 // It also serves the overlay pages themselves (http://127.0.0.1:8787/alerts.html). Pages opened from this address talk to the relay
 // without any browser security restrictions, which is the most reliable way to use alerts.html / chat.html in OBS.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.png': 'image/png', '.gif': 'image/gif' };
+const MIME = { '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.png': 'image/png', '.gif': 'image/gif' };
 function serveStatic(u, res) {
   let p; try { p = decodeURIComponent(u.pathname); } catch { p = '/'; }
-  if (p === '/') p = '/index.html';
+  if (p.endsWith('/')) p += 'index.html';
   const f = path.resolve(ROOT, '.' + p), rel = path.relative(ROOT, f);
   const ok = !rel.startsWith('..') && !/^(relay|tools|previews|botrix-assets|node_modules|\.)/.test(rel) && !/(^|[\\/])(config\.local\.js|[^\\/]*\.local\.json|\.env[^\\/]*)$/.test(rel) && MIME[path.extname(f)] && fs.existsSync(f) && fs.statSync(f).isFile();
   if (!ok) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
@@ -275,7 +280,8 @@ const SAMPLES = {
   gift_sub: { type: 'gift_sub', user: 'NightOwl42', count: 5 }, kicks: { type: 'kicks', user: 'NightOwl42', amount: 100, gift: 'Hype', text: 'GG!' },
   host: { type: 'host', user: 'NightOwl42', amount: 42 }, reward: { type: 'reward', user: 'NightOwl42', title: 'Hydrate' },
   chat: { type: 'chat', id: 'x', user: 'NightOwl42', color: '#53FC18', badges: ['subscriber'], text: 'Ahoj z testu! [emote:37226:KEKW]' },
-  tip: { type: 'tip', kind: 'coffee', user: 'NightOwl42', amount: 5, currency: 'EUR', coffees: 1, text: 'Na kávu aj pre psov!' }
+  tip: { type: 'tip', kind: 'coffee', user: 'NightOwl42', amount: 5, currency: 'EUR', coffees: 1, text: 'Na kávu aj pre psov!' },
+  raid: { type: 'host', user: 'NightOwl42', amount: 42 }, goal: { type: 'goal', current: 25, target: 25 }
 };
 
 // ---------- Buy Me a Coffee webhook (POST /bmc) ----------
@@ -476,14 +482,179 @@ function handleKickLocal(u, req, res) {   // /kick/login, /kick/callback, /kick/
 }
 const RXesc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-http.createServer((req, res) => {
+// ---------- control panel (http://127.0.0.1:8787/admin): live layout / theme settings ----------
+// Layers: settings.local.json (live, gitignored; mirrored to settings.local.js so OBS "Local file" sources load it too)
+//         on top of config.layout.js ("save as defaults", committed) on top of config.js. Shape of a layer: { values: { 'chat.x': 40 }, inst: { '<page>?<url params>': { x: 40 } } }
+const SETTINGS_JSON = path.join(ROOT, 'settings.local.json'), SETTINGS_JS = path.join(ROOT, 'settings.local.js'), LAYOUT_JS = path.join(ROOT, 'config.layout.js');
+const KEY_RE = /^[A-Za-z0-9_.-]{1,80}$/;
+const emptyLayer = () => ({ values: {}, inst: {} });
+function cleanVal(v) {
+  if (v === null) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v === 'string') return v.slice(0, 500);
+  return undefined;
+}
+function patchMap(dst, src) {   // null / '' deletes a key
+  if (!src || typeof src !== 'object') return dst;
+  for (const [k, v] of Object.entries(src)) {
+    if (!KEY_RE.test(k)) continue;
+    const c = cleanVal(v);
+    if (c === null || c === '') delete dst[k]; else if (c !== undefined) dst[k] = c;
+  }
+  return dst;
+}
+function patchLayer(l, body) {
+  patchMap(l.values, body && body.values);
+  if (body && body.inst && typeof body.inst === 'object') for (const [id, m] of Object.entries(body.inst)) {
+    if (id.length > 600) continue;
+    const d = m === null ? {} : patchMap({ ...(l.inst[id] || {}) }, m);
+    if (Object.keys(d).length) l.inst[id] = d; else delete l.inst[id];
+  }
+  return l;
+}
+const cleanLayer = (o) => patchLayer(emptyLayer(), o);
+function mergeLayers(a, b) {
+  const out = { values: { ...a.values, ...b.values }, inst: {} };
+  for (const id of new Set([...Object.keys(a.inst), ...Object.keys(b.inst)])) out.inst[id] = { ...(a.inst[id] || {}), ...(b.inst[id] || {}) };
+  return out;
+}
+function readLive() { try { return cleanLayer(JSON.parse(fs.readFileSync(SETTINGS_JSON, 'utf8'))); } catch { return emptyLayer(); } }
+function readLayout() {
+  try { const ctx = { window: {} }; vm.runInNewContext(fs.readFileSync(LAYOUT_JS, 'utf8'), ctx, { timeout: 200 }); return cleanLayer(ctx.window.PACK_LAYOUT); }
+  catch { return emptyLayer(); }
+}
+let live = readLive(), layout = readLayout();
+const liveJs = () => '/* settings.local.js - generated by kick-relay from settings.local.json (control panel). Gitignored, do not edit. */\nwindow.PACK_LIVE = ' + JSON.stringify(live, null, 1) + ';\n';
+const layoutJs = (l) => '/*\n * config.layout.js - rozlozenie a vzhlad ulozene z ovladacieho panela (http://127.0.0.1:8787/admin -> "Uložiť ako predvolené").\n * Tento subor prepisuje panel; je v gite, takze vyladene rozlozenie sa da commitnut. Rucne ho upravovat netreba.\n * Poradie: URL parameter > zive nastavenia panela (settings.local.js) > tento subor > config.js.\n */\nwindow.PACK_LAYOUT = ' + JSON.stringify(l, null, 2) + ';\n';
+function writeAtomic(f, s) { const t = f + '.tmp'; fs.writeFileSync(t, s); fs.renameSync(t, f); }
+let saveTimer = null;
+function flushLive() {
+  clearTimeout(saveTimer); saveTimer = null;
+  try { writeAtomic(SETTINGS_JSON, JSON.stringify(live, null, 1) + '\n'); writeAtomic(SETTINGS_JS, liveJs()); }
+  catch (e) { log('! nastavenia panela sa nepodarilo ulozit: ' + e.message); }
+}
+const persistLive = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flushLive, 300); };
+// Settings travel over a WebSocket (ws://127.0.0.1:8787/live), not SSE: browsers allow only 6 HTTP/1.1 connections per host and
+// OBS browser sources share that pool with the existing /events streams; WebSockets do not count against it.
+const liveClients = new Map();   // socket -> { page, inst, preview, since }
+const overlaysList = () => [...liveClients.values()].filter((c) => c.page !== 'admin').map((c) => ({ ...c }));
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+function wsFrame(op, payload = '') {
+  const p = Buffer.from(payload), n = p.length;
+  let h;
+  if (n < 126) h = Buffer.from([0x80 | op, n]);
+  else if (n < 65536) h = Buffer.from([0x80 | op, 126, n >> 8, n & 255]);
+  else { h = Buffer.alloc(10); h[0] = 0x80 | op; h[1] = 127; h.writeBigUInt64BE(BigInt(n), 2); }
+  return Buffer.concat([h, p]);
+}
+const wsSend = (sock, obj) => { if (!sock.destroyed && sock.writable) sock.write(wsFrame(1, JSON.stringify(obj))); };
+function wsAll(obj, onlyAdmin = false) { const f = wsFrame(1, JSON.stringify(obj)); for (const [sock, c] of liveClients) if ((!onlyAdmin || c.page === 'admin') && sock.writable) sock.write(f); }
+const broadcastSettings = () => wsAll({ type: 'settings', live, layout });
+const broadcastOverlays = () => wsAll({ type: 'overlays', list: overlaysList() }, true);
+const WS_ORIGIN = /^(file:\/\/.*|http:\/\/(absolute|127\.0\.0\.1|localhost)(:\d+)?)$/;
+function handleUpgrade(req, sock) {
+  const u = new URL(req.url, 'http://127.0.0.1'), origin = req.headers.origin, key = req.headers['sec-websocket-key'];
+  if (u.pathname !== '/live' || isExternal(req) || String(req.headers.upgrade || '').toLowerCase() !== 'websocket' || !key || (origin && origin !== 'null' && !WS_ORIGIN.test(origin))) {
+    sock.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n'); return;
+  }
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + createHash('sha1').update(key + WS_GUID).digest('base64') + '\r\n\r\n');
+  sock.setNoDelay(true);
+  const info = { page: String(u.searchParams.get('page') || '').slice(0, 60), inst: String(u.searchParams.get('inst') || '').slice(0, 600), preview: u.searchParams.get('preview') === '1', since: Date.now() };
+  liveClients.set(sock, info);
+  wsSend(sock, { type: 'settings', live, layout });
+  if (info.page === 'admin') wsSend(sock, { type: 'overlays', list: overlaysList() }); else broadcastOverlays();
+  let buf = Buffer.alloc(0);
+  sock.on('data', (d) => {   // clients send nothing but control frames; answer close and ping
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 2) {
+      const op = buf[0] & 15, masked = buf[1] & 128; let len = buf[1] & 127, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; } else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      if (len > 65536) { sock.destroy(); return; }
+      if (masked) off += 4;
+      if (buf.length < off + len) return;
+      let payload = buf.subarray(off, off + len);
+      if (masked) { const m = buf.subarray(off - 4, off); payload = Buffer.from(payload.map((b, i) => b ^ m[i & 3])); }
+      buf = buf.subarray(off + len);
+      if (op === 8) { sock.end(wsFrame(8)); return; }
+      if (op === 9) sock.write(wsFrame(10, payload));
+    }
+  });
+  const bye = () => { if (liveClients.delete(sock) && info.page !== 'admin') broadcastOverlays(); };
+  sock.on('close', bye); sock.on('error', bye);
+}
+fs.watchFile(LAYOUT_JS, { interval: 2000 }, () => { const l = readLayout(); if (JSON.stringify(l) !== JSON.stringify(layout)) { layout = l; log('config.layout.js sa zmenil, posielam overlayom'); broadcastSettings(); } });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (saveTimer) flushLive(); process.exit(0); });
+function cfgPublic() {   // config.js only (never config.local.js), secret-looking keys removed
+  const ctx = { window: {} };
+  try { vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8'), ctx, { timeout: 200 }); } catch {}
+  const out = {}; for (const [k, v] of Object.entries(ctx.window.PACK_CONFIG || {})) if (!/secret|clientid|token|password/i.test(k)) out[k] = v;
+  return out;
+}
+function statusInfo() {
+  const { id, secret } = kickCreds();
+  return {
+    relay: { port: PORT, uptimeSec: Math.round((Date.now() - state.started) / 1000), node: process.versions.node },
+    kick: { connected: state.connected, channel: SLUG, channelId: state.channelId, followers: state.followers, lastEvent: state.lastEvent },
+    spotify: { enabled: NP_ENABLED, running: NP.running, playing: NP.playing, state: NP.state, title: NP.title, artist: NP.artist, error: NP.error, age: NP.updated ? Date.now() - NP.updated : null },
+    bmc: { configured: !!bmcSecret(), last: state.bmcLast || null },
+    kickWebhook: { configured: !!(id && secret), loggedIn: !!readToken(), status: state.kickWebhook, last: state.kickWebhookLast || null },
+    alertClients: clients.size, overlays: overlaysList(), recent
+  };
+}
+function handleApi(u, req, res) {   // local only (tunnel requests never get here)
+  const json = (code, o, extra = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }); res.end(JSON.stringify(o)); };
+  if (req.method === 'GET') {
+    if (u.pathname === '/api/settings') return json(200, { live, layout, config: cfgPublic(), overlays: overlaysList(), port: PORT });
+    if (u.pathname === '/api/status') return json(200, statusInfo());
+    if (u.pathname === '/api/settings/export') {
+      const m = mergeLayers(layout, live), stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      return json(200, { format: 'kick-overlay-pack-settings', version: 1, exported: new Date().toISOString(), ...m }, { 'Content-Disposition': 'attachment; filename="overlay-settings-' + stamp + '.json"' });
+    }
+    return json(404, { error: 'not found' });
+  }
+  if (req.method !== 'POST') return json(405, { error: 'method' });
+  // a web page open in the browser must not be able to change settings: same-origin JSON only
+  const origin = req.headers.origin;
+  if (origin && !new RegExp('^http://(127\\.0\\.0\\.1|localhost):' + PORT + '$').test(origin)) return json(403, { error: 'origin' });
+  if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return json(415, { error: 'json only' });
+  const chunks = []; let size = 0, tooBig = false;
+  req.on('data', (c) => { size += c.length; if (size > 1048576) { tooBig = true; req.destroy(); } else chunks.push(c); });
+  req.on('end', () => {
+    if (tooBig) return;
+    let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return json(400, { error: 'bad json' }); }
+    if (!body || typeof body !== 'object') return json(400, { error: 'bad body' });
+    const done = (msg) => { persistLive(); broadcastSettings(); if (msg) log('[PANEL] ' + msg); json(200, { ok: true, live, layout }); };
+    switch (u.pathname) {
+      case '/api/settings': patchLayer(live, body); return done();
+      case '/api/settings/reset':
+        if (Array.isArray(body.keys) && body.inst) { const d = { ...(live.inst[body.inst] || {}) }; body.keys.forEach((k) => delete d[k]); if (Object.keys(d).length) live.inst[body.inst] = d; else delete live.inst[body.inst]; }
+        else if (Array.isArray(body.keys)) body.keys.forEach((k) => delete live.values[k]);
+        else if (body.inst) delete live.inst[body.inst];
+        else live = emptyLayer();
+        return done(body.keys || body.inst ? '' : 'zive nastavenia vynulovane');
+      case '/api/settings/import': live = cleanLayer(body); return done('nastavenia importovane');
+      case '/api/settings/save-defaults':
+        try { const m = mergeLayers(layout, live); writeAtomic(LAYOUT_JS, layoutJs(m)); layout = m; live = emptyLayer(); }
+        catch (e) { return json(500, { error: e.message }); }
+        return done('ulozene ako predvolene do config.layout.js');
+      default: return json(404, { error: 'not found' });
+    }
+  });
+}
+
+const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   const external = isExternal(req);
   if (u.pathname === '/bmc') return handleBmc(req, res, external);
   if (u.pathname === '/kick') return handleKick(req, res);
   if (external) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }   // tunnel visitors only get /bmc and /kick
   if (u.pathname.startsWith('/kick/')) return handleKickLocal(u, req, res);
+  if (u.pathname.startsWith('/api/')) { if (req.method === 'OPTIONS') { res.writeHead(403); return res.end(); } return handleApi(u, req, res); }
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+  if (u.pathname === '/admin') { res.writeHead(302, { Location: '/admin/' }); return res.end(); }
+  if (u.pathname === '/settings.local.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(liveJs()); }
+  if (u.pathname === '/live') { res.writeHead(426, { 'Content-Type': 'text/plain', Upgrade: 'websocket' }); return res.end('websocket only'); }
   if (u.pathname === '/events') {
     res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write('retry: 2000\n\n');
@@ -510,10 +681,12 @@ http.createServer((req, res) => {
     const ev = { ...base, type: base.type }; for (const [k, v] of u.searchParams) if (k !== 'type') ev[k] = isNaN(v) || v === '' ? v : Number(v);
     publish(ev); return res.end(JSON.stringify({ sent: ev }));
   }
-  res.end(JSON.stringify({ ok: true, pages: 'http://127.0.0.1:' + PORT + '/', endpoints: ['/events', '/followers', '/status', '/now-playing.json', '/test/follow', '/test?type=follow|sub|resub|gift_sub|kicks|host|reward|tip|chat&user=Name', 'POST /bmc', 'POST /kick', '/kick/login', '/kick/status'] }));
-}).listen(PORT, '127.0.0.1', () => { log('Relay bezi na http://127.0.0.1:' + PORT + '  (kanal: ' + SLUG + ')'); })
+  res.end(JSON.stringify({ ok: true, pages: 'http://127.0.0.1:' + PORT + '/', endpoints: ['/events', '/followers', '/status', '/now-playing.json', '/test/follow', '/test?type=follow|sub|resub|gift_sub|kicks|host|reward|tip|chat&user=Name', 'POST /bmc', 'POST /kick', '/kick/login', '/kick/status', '/admin (control panel)', '/live', '/api/settings', '/api/status'] }));
+});
+server.on('upgrade', handleUpgrade);
+server.listen(PORT, '127.0.0.1', () => { log('Relay bezi na http://127.0.0.1:' + PORT + '  (kanal: ' + SLUG + ')'); })
   .on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? '\nPort ' + PORT + ' uz pouziva iny program (mozno uz bezi relay?).\n' : e); process.exit(1); });
-setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 15000);
+setInterval(() => { for (const res of clients) res.write(': ping\n\n'); for (const sock of liveClients.keys()) if (sock.writable) sock.write(wsFrame(9)); }, 15000);
 
 await pollChannel(true);
 if (state.followers !== null) log('Followeri teraz:', state.followers);

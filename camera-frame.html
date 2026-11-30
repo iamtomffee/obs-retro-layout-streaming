@@ -9,50 +9,58 @@
   goal=0 hide the goal   goalpos=top|bottom (default top)   label=CIEĽ: FOLLOWERI   segs=12
   v8: goalsize=small|big (default small = low 40 px strip, 300 px wide; big = the v6/v7 64 px box as wide as the camera)
       goalw=300 (width of the small strip, px)   goalscale=1 (0.6 .. 2, scales the whole goal strip)
+      goaldx=0 goaldy=0 (move the goal away from its spot, px)   donelabel   visible=0
   current= target= step= channel= live=0 poll=30 debug=1  -> see SETUP-SK.md -->
 <style> #dbg { position: absolute; width: 8px; height: 8px; display: none; } </style>
 </head>
 <body>
 <div id="root"></div><div id="dbg"></div>
 <script src="config.js"></script>
+<script src="config.layout.js"></script>
+<script src="settings.local.js"></script>
 <script src="assets/core.js"></script>
 <script src="assets/retro/retro.js"></script>
 <script src="assets/retro/goal-data.js"></script>
 <script>
 (function () {
   var P = PX.P, N = PX.N, root = document.getElementById('root');
-  var x = N('x', 36), y = N('y', 728), w = N('w', 560), h = N('h', 316), SEGS = Math.max(4, Math.round(N('segs', 12)));
-  var showGoal = P('goal', '1') !== '0';
-  var BIG = P('goalsize', 'small') === 'big', GS = Math.max(0.6, Math.min(2, N('goalscale', 1)));
-  var GW = BIG ? w : Math.max(160, Math.min(w, N('goalw', 300))), GH = BIG ? 64 : 40, BELOW = P('goalpos', 'top') === 'bottom';
-  // goal box sits 24 px (big) / 16 px (small) above the camera ring, left-aligned with the camera; goalscale grows it from that corner
-  var gy = BELOW ? y + h + (BIG ? 24 : 16) : y - GH - (BIG ? 24 : 16);
-  var LABEL = P('label', PX.LANG === 'en' ? 'GOAL: FOLLOWERS' : 'CIEĽ: FOLLOWERI'), DONE = PX.LANG === 'en' ? 'GOAL REACHED!' : 'CIEĽ SPLNENÝ!';
   var dbg = document.getElementById('dbg'), DEBUG = P('debug', '0') === '1';
-  function draw(g) {
+  var lastG = null, watching = false;
+  function draw() {
+    var x = N('x', 36), y = N('y', 728), w = N('w', 560), h = N('h', 316), SEGS = Math.max(4, Math.round(N('segs', 12)));
+    var showGoal = P('goal', '1') !== '0';
+    if (showGoal && !watching) { watching = true; RXGoal.watch(function (g) { lastG = g; draw(); }); return; }
+    var g = showGoal ? lastG : null;
+    var BIG = P('goalsize', 'small') === 'big', GS = Math.max(0.6, Math.min(2, N('goalscale', 1)));
+    var GW = BIG ? w : Math.max(160, Math.min(w, N('goalw', 300))), GH = BIG ? 64 : 40, BELOW = P('goalpos', 'top') === 'bottom';
+    // goal box sits 24 px (big) / 16 px (small) above the camera ring, left-aligned with the camera; goalscale grows it from that corner.
+    // goaldx / goaldy (control panel) move the goal away from that spot.
+    var gx = x + N('goaldx', 0), gy = (BELOW ? y + h + (BIG ? 24 : 16) : y - GH - (BIG ? 24 : 16)) + N('goaldy', 0);
+    var LABEL = P('label', PX.LANG === 'en' ? 'GOAL: FOLLOWERS' : 'CIEĽ: FOLLOWERI'), DONE = P('donelabel', PX.LANG === 'en' ? 'GOAL REACHED!' : 'CIEĽ SPLNENÝ!');
     var out = RX.subtle(x, y, w, h);
     if (g && !BIG) {   // small: label + count on one 20 px line, thin 6 px bar under it
       var lab2 = g.reached ? DONE : LABEL, cnt2 = g.current + ' / ' + g.target, gs = '';
-      gs += RX.subtle(x, gy, GW, GH, { fill: true, fillOpacity: 0.75 });
-      gs += RX.text(x + 10, gy + 19, lab2, 'VT323', 22, '#fff0c0', ' fill-opacity="0.9"');
-      gs += RX.text(Math.round(x + GW - 10 - RX.tw(cnt2, 'VT323', 22)), gy + 19, cnt2, 'VT323', 22, '#ffd23f', ' fill-opacity="0.95"');
+      gs += RX.subtle(gx, gy, GW, GH, { fill: true, fillOpacity: 0.75 });
+      gs += RX.text(gx + 10, gy + 19, lab2, 'VT323', 22, '#fff0c0', ' fill-opacity="0.9"');
+      gs += RX.text(Math.round(gx + GW - 10 - RX.tw(cnt2, 'VT323', 22)), gy + 19, cnt2, 'VT323', 22, '#ffd23f', ' fill-opacity="0.95"');
       var on2 = g.reached ? SEGS : Math.floor(Math.min(1, g.current / g.target) * SEGS), gap = 3, sw = (GW - 20 - (SEGS - 1) * gap) / SEGS;
-      for (var j = 0; j < SEGS; j++) gs += '<rect x="' + Math.round(x + 10 + j * (sw + gap)) + '" y="' + (gy + 26) + '" width="' + Math.round(sw) + '" height="6" fill="' + (j < on2 ? '#ffd23f" fill-opacity="0.85' : '#3a3146') + '"/>';
+      for (var j = 0; j < SEGS; j++) gs += '<rect x="' + Math.round(gx + 10 + j * (sw + gap)) + '" y="' + (gy + 26) + '" width="' + Math.round(sw) + '" height="6" fill="' + (j < on2 ? '#ffd23f" fill-opacity="0.85' : '#3a3146') + '"/>';
       var oy = BELOW ? gy : gy + GH;   // scale anchor = camera-side edge, so the strip never covers the camera
-      out += GS === 1 ? gs : '<g transform="translate(' + x + ' ' + oy + ') scale(' + GS + ') translate(' + (-x) + ' ' + (-oy) + ')">' + gs + '</g>';
-      if (DEBUG) { dbg.style.display = 'block'; dbg.style.left = (x + GW - 10) + 'px'; dbg.style.top = (gy + 2) + 'px'; dbg.style.background = { live: '#5bd66e', manual: '#ffd23f', fail: '#ff5d5d' }[g.mode]; }
+      out += GS === 1 ? gs : '<g transform="translate(' + gx + ' ' + oy + ') scale(' + GS + ') translate(' + (-gx) + ' ' + (-oy) + ')">' + gs + '</g>';
+      if (DEBUG) { dbg.style.display = 'block'; dbg.style.left = (gx + GW - 10) + 'px'; dbg.style.top = (gy + 2) + 'px'; dbg.style.background = { live: '#5bd66e', manual: '#ffd23f', fail: '#ff5d5d' }[g.mode]; }
     } else if (g) {
-      out += RX.subtle(x, gy, w, 64, { fill: true });
+      out += RX.subtle(gx, gy, w, 64, { fill: true });
       var lab = g.reached ? DONE : LABEL, cnt = g.current + ' / ' + g.target;
-      out += RX.text(x + 16, gy + 28, lab, 'VT323', 36, '#fff0c0', ' fill-opacity="0.9"');
-      out += RX.text(Math.round(x + w - 16 - RX.tw(cnt, 'VT323', 36)), gy + 28, cnt, 'VT323', 36, '#fff0c0', ' fill-opacity="0.9"');
+      out += RX.text(gx + 16, gy + 28, lab, 'VT323', 36, '#fff0c0', ' fill-opacity="0.9"');
+      out += RX.text(Math.round(gx + w - 16 - RX.tw(cnt, 'VT323', 36)), gy + 28, cnt, 'VT323', 36, '#fff0c0', ' fill-opacity="0.9"');
       var on = g.reached ? SEGS : Math.floor(Math.min(1, g.current / g.target) * SEGS), span = w - 32 - 40;
-      for (var i = 0; i < SEGS; i++) out += '<rect x="' + (x + 16 + Math.round(i * span / (SEGS - 1))) + '" y="' + (gy + 40) + '" width="40" height="12" fill="' + (i < on ? '#ffd23f" fill-opacity="0.85' : '#3a3146') + '"/>';
-      if (DEBUG) { dbg.style.display = 'block'; dbg.style.left = (x + w - 12) + 'px'; dbg.style.top = (gy + 4) + 'px'; dbg.style.background = { live: '#5bd66e', manual: '#ffd23f', fail: '#ff5d5d' }[g.mode]; }
+      for (var i = 0; i < SEGS; i++) out += '<rect x="' + (gx + 16 + Math.round(i * span / (SEGS - 1))) + '" y="' + (gy + 40) + '" width="40" height="12" fill="' + (i < on ? '#ffd23f" fill-opacity="0.85' : '#3a3146') + '"/>';
+      if (DEBUG) { dbg.style.display = 'block'; dbg.style.left = (gx + w - 12) + 'px'; dbg.style.top = (gy + 4) + 'px'; dbg.style.background = { live: '#5bd66e', manual: '#ffd23f', fail: '#ff5d5d' }[g.mode]; }
     }
+    if (!g) dbg.style.display = 'none';
     root.innerHTML = RX.svg(1920, 1080, out);
   }
-  RX.fontsReady(function () { if (showGoal) RXGoal.watch(draw); else draw(null); });
+  RX.fontsReady(function () { draw(); PX.onLive(draw); });
 })();
 </script>
 </body></html>

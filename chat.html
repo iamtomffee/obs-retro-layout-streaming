@@ -11,13 +11,13 @@
 -->
 <style>
   #box { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; font-family: 'VT323', monospace; }
-  .m { margin-top: var(--gap, 12px); padding: 6px 14px 8px; background: rgba(18,14,26,.72); clip-path: polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px), 0 4px, 4px 4px);
+  .m { margin-top: var(--gap, 12px); padding: 6px 14px 8px; background: var(--mbg, rgba(18,14,26,.72)); clip-path: polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px), 0 4px, 4px 4px);
     animation: slide .3s steps(3, end) both; overflow-wrap: anywhere; flex: 0 0 auto; font-size: var(--ts, 32px); line-height: .91; color: #f4ecff; }
   .nobg .m { background: transparent; clip-path: none; padding: 0; text-shadow: 0 2px 0 #120e1a, 0 0 4px #000; }
   .m.out { animation: fadeout .3s steps(3, end) both; }
   @keyframes slide { from { transform: translateX(-24px); opacity: 0 } to { transform: none; opacity: 1 } }
   @keyframes fadeout { to { opacity: 0 } }
-  .u { color: var(--uc, #ffd23f); margin-right: .3em; }
+  .u { color: var(--uc, var(--y)); margin-right: .3em; }
   .stack .u { display: block; margin: 0; }
   .rep { color: #a68aca; margin-right: .3em; }
   .b { display: inline-block; vertical-align: -.08em; margin-right: .2em; width: .6em; height: .6em; image-rendering: pixelated; }
@@ -27,17 +27,26 @@
 <body>
 <div id="box"></div><div id="dbg"></div>
 <script src="config.js"></script>
+<script src="config.layout.js"></script>
+<script src="settings.local.js"></script>
 <script src="assets/core.js"></script>
 <script src="assets/kick.js"></script>
 <script>
 (function () {
   var P = PX.P, N = PX.N, esc = PX.esc;
   var box = document.getElementById('box');
-  box.style.left = N('x', 32) + 'px'; box.style.top = N('y', 140) + 'px'; box.style.width = N('w', 440) + 'px'; box.style.height = N('h', 460) + 'px';
-  box.style.setProperty('--ts', N('size', 32) + 'px'); box.style.setProperty('--gap', Math.round(N('size', 32) * 16 / 44) + 'px');
-  if (P('layout', 'stack') !== 'line') document.body.classList.add('stack');
-  if (P('bg', '1') === '0') document.body.classList.add('nobg');
-  var FADE = N('fade', 40) * 1000, MAX = N('max', 10), HIDE = P('hide', '').toLowerCase().split(',').filter(Boolean), CMD = P('cmd', '0') === '1', TEST = P('test', null), DEBUG = P('debug', '0') === '1';
+  var FADE, MAX, HIDE, CMD, TEST = P('test', null), DEBUG = P('debug', '0') === '1';
+  function apply() {   // runs again on every control-panel change
+    box.style.left = N('x', 32) + 'px'; box.style.top = N('y', 140) + 'px'; box.style.width = N('w', 440) + 'px'; box.style.height = N('h', 460) + 'px';
+    box.style.setProperty('--ts', N('size', 32) + 'px'); box.style.setProperty('--gap', Math.round(N('size', 32) * 16 / 44) + 'px');
+    var ink = PX.theme().ink, bo = PX.bgop(0.72);
+    box.style.setProperty('--mbg', 'rgba(' + [1, 3, 5].map(function (i) { return parseInt(ink.substr(i, 2), 16); }).join(',') + ',' + bo + ')');
+    document.body.classList.toggle('stack', P('layout', 'stack') !== 'line');
+    document.body.classList.toggle('nobg', P('bg', '1') === '0');
+    FADE = N('fade', 40) * 1000; MAX = N('max', 10); HIDE = P('hide', '').toLowerCase().split(',').filter(Boolean); CMD = P('cmd', '0') === '1';
+    while (box.children.length > MAX) box.removeChild(box.firstChild);
+  }
+  apply(); PX.onLive(apply);
   // tiny monochrome badges: yellow = broadcaster/mod, white = sub, grey = others
   var BADGE = { broadcaster: ['#ffd23f', 'M2 11 L3 5 L6 8 L8 4 L10 8 L13 5 L14 11 Z'], moderator: ['#ffd23f', 'M8 2 L13 4 V8 C13 11 10.5 13 8 14 C5.5 13 3 11 3 8 V4 Z'], subscriber: ['#f2efe6', 'M8 2 L9.8 6 L14 6.4 L10.8 9.2 L11.8 13.4 L8 11.2 L4.2 13.4 L5.2 9.2 L2 6.4 L6.2 6 Z'], og: ['#f2efe6', 'M8 2 L9.8 6 L14 6.4 L10.8 9.2 L11.8 13.4 L8 11.2 L4.2 13.4 L5.2 9.2 L2 6.4 L6.2 6 Z'], founder: ['#f2efe6', 'M8 2 L9.8 6 L14 6.4 L10.8 9.2 L11.8 13.4 L8 11.2 L4.2 13.4 L5.2 9.2 L2 6.4 L6.2 6 Z'], vip: ['#8d8b84', 'M8 14 L2.5 8.5 C1 6.5 2.5 3.5 5 3.5 C6.5 3.5 7.5 4.5 8 5.5 C8.5 4.5 9.5 3.5 11 3.5 C13.5 3.5 15 6.5 13.5 8.5 Z'], verified: ['#8d8b84', 'M8 2 L10 4 L13 4 L13 7 L14.5 8 L13 9 L13 12 L10 12 L8 14 L6 12 L3 12 L3 9 L1.5 8 L3 7 L3 4 L6 4 Z'], sub_gifter: ['#8d8b84', 'M3 6 H13 V13 H3 Z M2 4 H14 V6 H2 Z'], staff: ['#ffd23f', 'M2 11 L3 5 L6 8 L8 4 L10 8 L13 5 L14 11 Z'] };
   function badge(t) { var b = BADGE[t]; return b ? '<svg class="b" viewBox="0 0 16 16"><path fill="' + b[0] + '" d="' + b[1] + '"/></svg>' : ''; }
@@ -52,8 +61,7 @@
     if (!CMD && ev.text.charAt(0) === '!') return;
     if (ev.id && ids[ev.id]) return; if (ev.id) ids[ev.id] = 1;
     var d = document.createElement('div'); d.className = 'm'; if (ev.id) d.dataset.id = ev.id;
-    var uc = P('colors', '0') === '1' && /^#[0-9a-f]{6}$/i.test(ev.color || '') ? ev.color : '#ffd23f';
-    d.style.setProperty('--uc', uc);
+    if (P('colors', '0') === '1' && /^#[0-9a-f]{6}$/i.test(ev.color || '')) d.style.setProperty('--uc', ev.color);
     d.innerHTML = '<span class="u">' + (ev.badges || []).map(badge).join('') + esc(ev.user || '?') + '</span>' + (ev.replyTo ? '<span class="rep">@' + esc(ev.replyTo) + '</span>' : '') + '<span class="t">' + render(ev.text) + '</span>';
     box.appendChild(d);
     while (box.children.length > MAX) box.removeChild(box.firstChild);

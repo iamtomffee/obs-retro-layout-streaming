@@ -16,11 +16,12 @@
   }
   function path(d, attrs) { return '<path d="' + d + '"' + (attrs || '') + '/>'; }
   var S3 = [12, 8, 4], S2 = [8, 4], S1 = [4];
+  function BG(v) { return window.PX && PX.bgop ? PX.bgop(v) : v; }   // control panel 'theme.bgop' (1 = design opacity)
   // SUBTLE frame (v5 in-game): 4 px gold ring at 55 %, optional dark fill (60 %), small sparkle top-right. (x,y,w,h) = the opening / content area.
   function subtle(x, y, w, h, o) {
     o = o || {};
     var out = '';
-    if (o.fill) out += path(stair(x, y, w, h, S1), ' fill="#120e1a" fill-opacity="' + (o.fillOpacity || 0.6) + '"');
+    if (o.fill) out += path(stair(x, y, w, h, S1), ' fill="#120e1a" fill-opacity="' + BG(o.fillOpacity || 0.6) + '"');
     out += path(stair(x - 4, y - 4, w + 8, h + 8, S2) + ' ' + stair(x, y, w, h, S1), ' fill="' + (o.color || '#c9a227') + '" fill-rule="evenodd" fill-opacity="' + (o.opacity === undefined ? 0.55 : o.opacity) + '"');
     if (o.spark !== false) out += spark(x + w - 2, y - 2, '#ffd23f');
     return out;
@@ -29,7 +30,7 @@
   function loud(x, y, w, h, o) {
     o = o || {};
     var c = o.color || '#ffd23f', out = '';
-    if (o.fill !== false) out += path(stair(x, y, w, h, S1), ' fill="' + (o.fill || '#120e1a') + '" fill-opacity="' + (o.fillOpacity || 0.92) + '"');
+    if (o.fill !== false) out += path(stair(x, y, w, h, S1), ' fill="' + (o.fill || '#120e1a') + '" fill-opacity="' + BG(o.fillOpacity || 0.92) + '"');
     out += path(stair(x - 12, y - 12, w + 24, h + 24, S3) + ' ' + stair(x - 4, y - 4, w + 8, h + 8, S1), ' fill="' + c + '" fill-rule="evenodd"' + (o.filter ? ' filter="url(#' + o.filter + ')"' : ''));
     out += path(stair(x, y, w, h, S1) + ' ' + stair(x + 4, y + 4, w - 8, h - 8, S1), ' fill="' + c + '" fill-rule="evenodd" fill-opacity="0.6"');
     return out;
@@ -41,7 +42,7 @@
   }
   function shadow(id, std, color, op, pad) { pad = pad || 20; return '<filter id="' + id + '" x="-' + pad + '%" y="-' + pad + '%" width="' + (100 + 2 * pad) + '%" height="' + (100 + 2 * pad) + '%"><feDropShadow dx="0" dy="0" stdDeviation="' + std + '" flood-color="' + color + '" flood-opacity="' + op + '"/></filter>'; }
   var DEFS = shadow('glow', 7, '#ffd23f', 0.55) + shadow('tglow', 14, '#ffd23f', 0.35) + shadow('sglow', 5, '#fff0c0', 0.45);
-  function svgRoot(w, h, inner, extraDefs) { return '<svg xmlns="' + NS + '" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" shape-rendering="crispEdges"><defs>' + DEFS + (extraDefs || '') + '</defs>' + inner + '</svg>'; }
+  function svgRoot(w, h, inner, extraDefs) { var s = '<svg xmlns="' + NS + '" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" shape-rendering="crispEdges"><defs>' + DEFS + (extraDefs || '') + '</defs>' + inner + '</svg>'; return window.PX && PX.recolor ? PX.recolor(s) : s; }
   // text width with the real font (canvas), letter-spacing added per glyph like SVG does
   var cv = document.createElement('canvas').getContext('2d');
   function tw(txt, family, size, ls) { cv.font = size + 'px "' + family + '"'; return cv.measureText(String(txt)).width + (ls || 0) * String(txt).length; }
@@ -63,5 +64,5 @@
     var r = [[12, 0, 32, 4], [12, 4, 32, 4], [12, 8, 8, 4], [36, 8, 8, 4], [12, 12, 8, 4], [36, 12, 8, 4], [12, 16, 8, 4], [36, 16, 8, 4], [4, 20, 16, 4], [28, 20, 16, 4], [0, 24, 20, 4], [24, 24, 20, 4], [0, 28, 20, 4], [24, 28, 20, 4], [4, 32, 12, 4], [28, 32, 12, 4]];
     return '<path fill="' + c + '" d="' + r.map(function (q) { return 'M' + (x + q[0]) + ' ' + (y + q[1]) + 'H' + (x + q[0] + q[2]) + 'V' + (y + q[1] + q[3]) + 'H' + (x + q[0]) + 'Z'; }).join(' ') + '"/>';
   };
-  window.RX = { stair: stair, subtle: subtle, loud: loud, spark: spark, shadow: shadow, svg: svgRoot, tw: tw, r4: r4, esc: esc, text: text, ctext: ctext, rhe: rhe, fit: fit, fontsReady: fontsReady, note: NOTE, S1: S1, S2: S2, S3: S3 };
+  window.RX = { stair: stair, subtle: subtle, loud: loud, spark: spark, shadow: shadow, svg: svgRoot, tw: tw, r4: r4, esc: esc, text: text, ctext: ctext, rhe: rhe, fit: fit, fontsReady: fontsReady, note: NOTE, bg: BG, S1: S1, S2: S2, S3: S3 };
 })();

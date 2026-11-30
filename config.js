@@ -4,6 +4,8 @@
  *  Zmen hodnotu medzi '' a uloz subor (Cmd+S). V OBS potom pravy klik
  *  na zdroj -> Properties -> "Refresh cache of current page".
  *  Co necháš prázdne, to sa použije automaticky.
+ *  NAZIVO bez upravy suborov: ovladaci panel http://127.0.0.1:8787/admin (bezi s relay).
+ *  Co nastavis v paneli, ma prednost pred tymto suborom (Vynulovat v paneli = zase plati tento subor).
  * =====================================================================
  */
 window.PACK_CONFIG = {

@@ -6,15 +6,16 @@
    Countdown / away timer restart every time OBS activates the scene (same as the previous pack). */
 (function () {
   'use strict';
-  var Q = new URLSearchParams(location.search), CFG = window.PACK_CONFIG || {};
+  var Q = new URLSearchParams(location.search);
   var KEY = document.body.getAttribute('data-scene') || Q.get('scene') || 'starting';
   var PAGES = { starting: 'starting-soon', brb: 'brb', ending: 'ending', offline: 'offline' };
   if (!PAGES[KEY]) KEY = 'starting';
   var PAGE = PAGES[KEY];
-  function C(k, d) { if (Q.has(k)) return Q.get(k); var v = CFG[PAGE + '.' + k]; if (v === undefined || v === null || v === '') v = CFG[KEY + '.' + k]; return (v === undefined || v === null || v === '') ? d : String(v); }
+  // URL ?param > '<page>.param' > '<scene>.param' (control panel live > config.layout.js > config.js); no bare keys here
+  function C(k, d) { var v = PX.get(k, [PAGE, KEY], false); return v === null ? d : v; }
   function CN(k, d) { var v = parseFloat(C(k, '')); return isNaN(v) ? d : v; }
-  var LANG = ((Q.get('lang') || CFG.lang || 'sk') + '').toLowerCase() === 'en' ? 'en' : 'sk';
-  var CH = (Q.get('channel') || CFG.channel || 'iamtomffee') + '';
+  var LANG = PX.LANG;
+  var CH = (Q.get('channel') || PX.get('channel', [], true) || 'iamtomffee') + '';
   var T = {
     sk: {
       starting: { ch: 'CH 01', mode: 'PLAY', kicker: CH + ' uvádza', title: 'Začíname!', sub: 'STREAM ZAČNE O CHVÍĽU', pill: 'ŠTART O {t}', done: 'UŽ TO ZAČÍNA' },
@@ -38,11 +39,15 @@
   var scr = document.getElementById('screen'); scr.className = 'screen ' + SKY;
   var txt = document.getElementById('txt');
 
-  var title = C('title', T.title).replace(/<br\s*\/?>/gi, '|').split('|').map(function (s) { return s.trim(); }).filter(Boolean);
-  var kicker = C('kicker', T.kicker), sub = C('sub', T.sub);
-  var timerMode = KEY === 'brb' ? C('timer', 'down') : (KEY === 'starting' ? 'down' : '0');
-  var hasCount = timerMode === 'down' || timerMode === 'up';
-  var staticPill = KEY === 'ending' ? C('next', C('pill', T.pill)) : C('pill', T.pill);
+  var title, kicker, sub, timerMode, hasCount, staticPill;
+  function texts() {   // runs again on every control-panel change
+    title = C('title', T.title).replace(/<br\s*\/?>/gi, '|').split('|').map(function (s) { return s.trim(); }).filter(Boolean);
+    kicker = C('kicker', T.kicker); sub = C('sub', T.sub);
+    timerMode = KEY === 'brb' ? C('timer', 'down') : (KEY === 'starting' ? 'down' : '0');
+    hasCount = timerMode === 'down' || timerMode === 'up';
+    staticPill = KEY === 'ending' ? C('next', C('pill', T.pill)) : C('pill', T.pill);
+  }
+  texts();
 
   // OSD icons, copied from the v5 SVG; dx = icon left relative to the mode text left
   var ICON = {
@@ -102,10 +107,14 @@
   }
 
   // ---------- clouds: whole 4 px steps, seamless 2884 px tile (Designer's dev/tv-scene.html logic) ----------
-  var TILE = 2884, still = (Q.get('motion') || CFG[PAGE + '.motion'] + '') === '0';
+  var TILE = 2884, L;
   var cs = getComputedStyle(document.documentElement);
   function sp(k, v) { var u = parseFloat(C(k, '')); return isFinite(u) && u >= 0 ? u : parseFloat(cs.getPropertyValue(v)); }
-  var L = [['.back', sp('vb', '--v-back'), START[0]], ['.mid', sp('vm', '--v-mid'), START[1]], ['.front', sp('vf', '--v-front'), START[2]]].map(function (l) { return [scr.querySelector(l[0]), still ? 0 : l[1], l[2]]; });
+  function clouds() {
+    var still = (Q.get('motion') || PX.get('motion', [PAGE], false) + '') === '0';
+    L = [['.back', sp('vb', '--v-back'), START[0]], ['.mid', sp('vm', '--v-mid'), START[1]], ['.front', sp('vf', '--v-front'), START[2]]].map(function (l) { return [scr.querySelector(l[0]), still ? 0 : l[1], l[2]]; });
+  }
+  clouds();
   var c0 = performance.now();
   function el() { return frozen !== null ? frozen : (performance.now() - c0) / 1000; }
   function scroll() { var t = el(); L.forEach(function (l) { var x = (l[2] + Math.floor(t * l[1] / 4 + 1e-6) * 4) % TILE; l[0].style.backgroundPositionX = (x ? -x : 0) + 'px'; }); }
@@ -115,4 +124,10 @@
 
   RX.fontsReady(function () { start(); setInterval(function () { if (frozen === null) tick(); }, 250); });
   if (window.PX && PX.onActive) PX.onActive(start);
+  function timerKey() { return [timerMode, C('min', ''), C('sec', ''), C('at', '')].join('|'); }
+  var lastTimer = timerKey();
+  PX.onLive(function () {
+    texts(); clouds(); lastPill = null;
+    var k = timerKey(); if (k !== lastTimer) { lastTimer = k; start(); } else tick();
+  });
 })();
