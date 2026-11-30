@@ -81,7 +81,7 @@ Záložky vpravo:
 | `tv-scene.html` | jedna stránka pre všetky TV scény (`?scene=starting`, `brb`, `ending`, `offline`) – nepovinné | nie |
 | `just-chatting-frame.html` | rozloženie pre Just Chatting (veľká kamera, panel na chat, Teraz hrá, posledný follower, goal) | goal z Kicku, ostatné cez `relay` |
 | `camera-frame.html` | priehľadný jemný zlatý rámik okolo kamery + **follower goal** nad ním | goal sa číta z Kicku (inak ručne) |
-| `alerts.html` | vertikálne pixelové karty (follow, sub, resub, gift, Kicks, raid, cieľ) so zvukom | **áno – `relay`** (alebo použi BotRix) |
+| `alerts.html` | kompaktné vodorovné karty v2 (follow, sub, resub, gift, Kicks, raid, cieľ, tip) so zvukom; pôvodné vertikálne cez `'alerts.style': 'v1'` | **áno – `relay`** (alebo použi BotRix) |
 | `chat.html` | priehľadný pixelový chat z Kicku | **áno – `relay`** |
 | `now-playing.html` | pásik „Teraz hrá“ so Spotify (skladba, interpret; väčšie verzie s pásikom) | **áno – `relay`**, Spotify aplikácia na Macu |
 | `icons/` | ikony v alertoch (náhradné, vymeň za svoje) | – |
@@ -298,7 +298,11 @@ Prečo adresou: stránky, ktoré OBS číta ako „Local file“, novšie verzie
 
 **Alternatíva bez relay:** daj do OBS zdroju adresu `http://127.0.0.1:8787/alerts.html?test=1`. Alerty sa budú samy striedať dokola (aj bez Kicku). Pre jeden typ: `?test=follow`. Test chatu: `…/chat.html?test=1`. Po teste adresu vráť späť na obyčajnú `…/alerts.html`.
 
-**Nastavenie** (v `config.js` alebo cez `?parametre` v adrese): jazyk alertov (a celého balíčka) `lang`, zvuk `alerts.sound` (0 = vypnúť), hlasitosť `alerts.vol`, ako dlho alert svieti `alerts.dur` (sekundy), kde sa ukáže `alerts.pos` (`tr` hore vpravo – predvolené, `tl` hore vľavo, `tc` hore v strede, `bl` dole vľavo, `br` dole vpravo), poloha a veľkosť chatu `chat.x`, `chat.y`, `chat.w`, `chat.h`, miznutie správ `chat.fade`. Skryť bota z chatu: `chat.html?hide=nightbot,botrix`.
+**Alerty v2 (predvolené):** kompaktná vodorovná karta 520 px na stred obrazovky, horná hrana na y = 200 (pod scoreboardom, nezakrýva kameru ani minimapu). Ikona 72×72 z `icons/v2/`, meno, riadok pod menom a pri GIFT, SUB, RESUB, KICKS a tipe aj **správa od diváka** – len keď nejaká príde: krátka = 1 riadok, dlhšia = 2 riadky, ešte dlhšia sa oreže na celom slove a skončí „…“. FOLLOW, RAID a CIEĽ správu nemajú nikdy. Polohu, farby, ikony, štítky a popisy zmeníš v ovládacom paneli (záložka **Alerty**, alebo ťahaním vrstvy **Alert** v scéne V hre). Pôvodné vertikálne karty vrátiš v paneli prepínačom **Štýl alertu → v1** alebo v `config.js` riadkom `'alerts.style': 'v1',`.
+
+Pozor: Kick pri suboch a darovaných suboch cez svoje živé spojenie správu zatiaľ neposiela, takže riadok so správou sa reálne ukáže hlavne pri **Kicks** (správa k daru) a **tipe z Buy Me a Coffee**. Skúška so správou: `http://127.0.0.1:8787/test/gift_sub?text=ďakujem za stream`.
+
+**Nastavenie** (v `config.js` alebo cez `?parametre` v adrese): jazyk alertov (a celého balíčka) `lang`, zvuk `alerts.sound` (0 = vypnúť), hlasitosť `alerts.vol`, ako dlho alert svieti `alerts.dur` (sekundy), štýl `alerts.style` (`v2` / `v1`), poloha v2 `alerts.v2x`, `alerts.v2y`, ikony v2 `alerts.icon.follow` atď. (názov súboru z `icons/v2/` bez .png), správa `alerts.msg` (0 = nikdy), kde sa ukáže karta v1 `alerts.pos` (`tr` hore vpravo, `tl` hore vľavo, `tc` hore v strede, `bl` dole vľavo, `br` dole vpravo), poloha a veľkosť chatu `chat.x`, `chat.y`, `chat.w`, `chat.h`, miznutie správ `chat.fade`. Skryť bota z chatu: `chat.html?hide=nightbot,botrix`.
 
 **Iný Kick kanál:** `node kick-relay.mjs nazovkanala`.
 

@@ -1,6 +1,20 @@
-IKONY V ALERTOCH (icons/)
-=========================
+IKONY V ALERTOCH
+================
 
+ALERTY V2 (predvolene) - priecinok icons/v2/
+--------------------------------------------
+Sada 40 pixelovych ikon 72 x 72 od dizajnera, kreslia sa 1:1 (bez zvacsovania).
+Predvolene: follow = notif-follower-2, sub = notif-sub-2, resub = heart-winged-violet,
+gift = notif-gift-t6, raid = knight-t7, kicks = gem-diamond, ciel/odmena = sparkle-gold,
+tip (Buy Me a Coffee) = potion.
+
+Inu ikonu vyberies v ovladacom paneli (http://127.0.0.1:8787/admin -> Alerty -> Ikony)
+alebo v config.js, napr.  'alerts.icon.follow': 'heart-ruby',
+Vlastnu ikonu: PNG 72 x 72 s priehladnym pozadim uloz do icons/v2/ (napr. moja.png)
+a vyber ju rovnako ('alerts.icon.follow': 'moja').
+
+ALERTY V1 (povodne vertikalne karty, 'alerts.style': 'v1') - subory nizsie
+-------------------------------------------------------------------------
 Súbory v tomto priečinku sú len NEUTRÁLNE NÁHRADNÉ ikony.
 Nahraď ich svojimi kúpenými ikonami (napr. Golden Pixel z Etsy).
 

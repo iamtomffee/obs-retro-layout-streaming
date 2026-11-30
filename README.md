@@ -45,7 +45,7 @@ Settings order (highest first): panel override for one exact source URL (used fo
 
 Changing `lang` (or `channel`) makes open overlays reload themselves once; everything else applies in place (TV countdowns keep running unless you change their minutes/timer).
 
-New optional keys (also usable in `config.js` / URL): `camera-frame.goaldx/goaldy`, `alerts.x/y/scale`, `alerts.color.<follow|sub|resub|gift|raid|kicks|goal|tip>`, `alerts.tag.<type>`, `alerts.label.<type>` (`{n} {m} {t} {money}`), `just-chatting-frame.logox/logoy/chatx/chaty/chatw/chath/npx/npy/latestx/latesty/goalx/goaly/logo/chattab/nplabel/latestlabel`, `nplabel`, `donelabel`, `<page>.visible`, `theme.primary/gold/cream/ink/bgop`.
+New optional keys (also usable in `config.js` / URL): `alerts.style`, `alerts.v2x/v2y`, `alerts.icon.<style>`, `alerts.msg`, `camera-frame.goaldx/goaldy`, `alerts.x/y/scale`, `alerts.color.<follow|sub|resub|gift|raid|kicks|goal|tip>`, `alerts.tag.<type>`, `alerts.label.<type>` (`{n} {m} {t} {money}`), `just-chatting-frame.logox/logoy/chatx/chaty/chatw/chath/npx/npy/latestx/latesty/goalx/goaly/logo/chattab/nplabel/latestlabel`, `nplabel`, `donelabel`, `<page>.visible`, `theme.primary/gold/cream/ink/bgop`.
 
 ## Secrets
 
@@ -63,7 +63,7 @@ The relay never serves `config.local.js` over HTTP and overlay pages never load 
 - `starting-soon.html`, `brb.html`, `ending.html`, `offline.html`, `tv-scene.html?scene=…` – 1920x1080 retro TV scenes (countdown / away timer reset on scene activation, `brb.timer=down|up|0`)
 - `camera-frame.html` – subtle gold camera frame (default 36,728 560x316) + follower goal strip (`goalsize=small|big`, `goalw`, `goalscale`)
 - `just-chatting-frame.html` – camera hole 76,160 1216x684, chat panel, now playing, latest follower, goal
-- `alerts.html` – vertical pixel cards, colour per type, icons from `icons/<type>.png`, goal-reached alert (`goalalert=0` to disable)
+- `alerts.html` – **alerts v2** (designer handoff "Alerty v2 – kompakt"): compact horizontal card, 520 px wide, centred, top edge y=200 (`alerts.v2x`/`alerts.v2y`), 72×72 pixel icon from `icons/v2/` (`alerts.icon.<style>`), name (Jersey 10 28 px) + detail (VT323 16 px), type tag, 2 px border + glow in the type colour. Gift/sub/resub/kicks/tip get a message row only when the event carries `text` (VT323 20/24, 1–2 lines, clamped at a whole word with "…"). `alerts.style=v1` brings back the previous vertical cards (icons `icons/<type>.png`). Goal-reached alert (`goalalert=0` to disable). Note: the relay only emits a message for Kicks (`d.message`) and BMC tips (support note); Kick's live feed sends none for subs/gifts, so test those with `/test/gift_sub?text=…`.
 - `chat.html` – VT323 pixel chat (`layout=stack|line`, `bg=0`, `x/y/w/h`, `size`)
 - `now-playing.html` – Spotify strip with album art; `size=mini|compact|full`, `frame=subtle|loud`, `bgop`, `scale`, `pos`, `margin`, `x`/`y`, `show`, `hidepause`
 - `panels/` – 640x160 Kick panels (sources in `panels/zdroj/`), `icons/`, `sounds/`, `botrix-assets/`

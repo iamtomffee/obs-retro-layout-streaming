@@ -13,7 +13,7 @@
 
   // ---------------------------------------------------------------- state
   var S = { live: { values: {}, inst: {} }, layout: { values: {}, inst: {} }, config: {}, overlays: [], status: null, loaded: false };
-  var ui = { scene: store.get('scene', 'gaming'), layer: null, tab: store.get('tab', 'layer'), pin: store.get('pin', 'follow'), tv: store.get('tv', 'starting-soon'), snap: true, dragging: false, inflight: 0, updaters: [] };
+  var ui = { scene: store.get('scene', 'gaming'), layer: null, tab: store.get('tab', 'layer'), pin: store.get('pin', 'follow'), pinmsg: !!store.get('pinmsg', ''), tv: store.get('tv', 'starting-soon'), snap: true, dragging: false, inflight: 0, updaters: [] };
   var JC_CHAT = 'chat?bg=0&h=648&max=8&size=44&w=424&x=1400&y=184';   // the "Chat JC" source URL from SETUP-SK.md
   function norm(l) { l = l || {}; return { values: l.values || {}, inst: l.inst || {} }; }
   function has(v) { return !(v === undefined || v === null || v === ''); }
@@ -121,6 +121,11 @@
   }
   ALF.x = F(AL + 'x', 'X (karta)', 'num', function () { return alertBase().x; });
   ALF.y = F(AL + 'y', 'Y (karta)', 'num', function () { return alertBase().y; });
+  ALF.style = F(AL + 'style', 'Štýl alertu', 'sel', 'v2', { rerender: true, opts: [['v2', 'v2 – vodorovná karta'], ['v1', 'v1 – pôvodná vertikálna']] });
+  ALF.v2x = F(AL + 'v2x', 'X (karta)', 'num', 700); ALF.v2y = F(AL + 'v2y', 'Y (karta)', 'num', 200);
+  ALF.msg = F(AL + 'msg', 'Správa od diváka', 'chk', 1);
+  function isV2() { return eff(ALF.style) !== 'v1'; }
+  var ICONS2 = ['animal-bear-t7', 'animal-dragon-t9', 'animal-lion-t1', 'animal-tiger-t11', 'animal-wolf-t3', 'animal-wolf-t5', 'artifact-heart-t3', 'artifact-heart-winged-t4', 'gem-crystal', 'gem-diamond', 'gem-ruby-frame-t9', 'gem-sparkle-t1', 'gem-sparkle-t3', 'gem-t11', 'heart-horned-t5', 'heart-ruby', 'heart-t1', 'heart-winged-bronze-t12', 'heart-winged-t4', 'heart-winged-violet', 'knight-t11', 'knight-t12', 'knight-t1', 'knight-t2', 'knight-t5', 'knight-t7', 'knight-t9', 'notif-follower-1', 'notif-follower-2', 'notif-gift-1', 'notif-gift-2', 'notif-gift-small', 'notif-gift-t6', 'notif-sub-1', 'notif-sub-2', 'potion', 'sparkle-gold', 'sparkle-spiral', 'sparkle-spiral-t10', 'sparkle-violet'];
 
   var JCF = {
     camx: F(JC + 'camx', 'X', 'num', 76), camy: F(JC + 'camy', 'Y', 'num', 160), camw: F(JC + 'camw', 'Šírka', 'num', 1216), camh: F(JC + 'camh', 'Výška', 'num', 684),
@@ -172,11 +177,19 @@
       drag: function (s, dx, dy) { return [[NPF.x, Math.max(0, snap(s.x + (s.left ? dx : -dx)))], [NPF.y, Math.max(0, snap(s.y + (s.top ? dy : -dy)))]]; }
     },
     alert: {
-      scene: 'gaming', label: 'Alert', vis: ALF.vis, fields: [ALF.pos, ALF.margin, ALF.x, ALF.y, ALF.scale, ALF.dur],
-      extra: function (box) { box.appendChild(el('button', { class: 'btn small', text: 'Prichytiť späť k rohu', onclick: function () { setMany([[ALF.x, null], [ALF.y, null]]); } })); },
-      start: function () { return { x: num(ALF.x), y: num(ALF.y) }; },
-      rect: function () { var s = this.start(), sc = Math.max(0.3, Math.min(3, num(ALF.scale))); return { x: s.x + 160 - 160 * sc, y: s.y + 200 - 200 * sc, w: 320 * sc, h: 400 * sc }; },
-      drag: function (s, dx, dy) { return [[ALF.x, snap(s.x + dx)], [ALF.y, snap(s.y + dy)]]; }
+      scene: 'gaming', label: 'Alert', vis: ALF.vis,
+      get fields() { return isV2() ? [ALF.style, ALF.v2x, ALF.v2y, ALF.scale, ALF.dur, ALF.msg] : [ALF.style, ALF.pos, ALF.margin, ALF.x, ALF.y, ALF.scale, ALF.dur]; },
+      extra: function (box) {
+        box.appendChild(el('button', { class: 'btn small', text: isV2() ? 'Späť na stred (y 200)' : 'Prichytiť späť k rohu', onclick: function () { setMany(isV2() ? [[ALF.v2x, null], [ALF.v2y, null]] : [[ALF.x, null], [ALF.y, null]]); } }));
+      },
+      start: function () { return isV2() ? { x: num(ALF.v2x), y: num(ALF.v2y) } : { x: num(ALF.x), y: num(ALF.y) }; },
+      rect: function () {
+        var s = this.start(), sc = Math.max(0.3, Math.min(3, num(ALF.scale)));
+        if (!isV2()) return { x: s.x + 160 - 160 * sc, y: s.y + 200 - 200 * sc, w: 320 * sc, h: 400 * sc };
+        try { var b = frame('alert').contentDocument.querySelector('#h2.pin .body').getBoundingClientRect(); if (b.width > 4) return { x: b.left, y: b.top, w: b.width, h: b.height }; } catch (e) {}
+        return { x: s.x + 260 - 260 * sc, y: s.y, w: 520 * sc, h: 96 * sc };
+      },
+      drag: function (s, dx, dy) { return isV2() ? [[ALF.v2x, snap(s.x + dx)], [ALF.v2y, snap(s.y + dy)]] : [[ALF.x, snap(s.x + dx)], [ALF.y, snap(s.y + dy)]]; }
     },
     jcCam: rectLayer({ scene: 'jc', label: 'Kamera (okno)', x: JCF.camx, y: JCF.camy, w: JCF.camw, h: JCF.camh, minW: 160, minH: 90, fields: [JCF.camx, JCF.camy, JCF.camw, JCF.camh, JCF.osd, JCF.bg], note: 'GoPro v OBS nastav na rovnaké čísla.' }),
     jcLogo: rectLayer({ scene: 'jc', label: 'Logo + záložka', x: JCF.logox, y: JCF.logoy, vis: JCF.logo, fields: [JCF.logox, JCF.logoy, JCF.title],
@@ -212,7 +225,7 @@
 
   var SCENES = {
     gaming: { label: 'V hre', layers: ['camera', 'goal', 'chat', 'np', 'alert'],
-      frames: function () { return [['cam', 'camera-frame.html?preview=1'], ['chat', 'chat.html?preview=1&test=1'], ['np', 'now-playing.html?preview=1&test=1&testdur=86400'], ['alert', 'alerts.html?preview=1&pin=' + ui.pin]]; },
+      frames: function () { return [['cam', 'camera-frame.html?preview=1'], ['chat', 'chat.html?preview=1&test=1'], ['np', 'now-playing.html?preview=1&test=1&testdur=86400'], ['alert', 'alerts.html?preview=1&pin=' + ui.pin + (ui.pinmsg ? '&pinmsg=1' : '')]]; },
       backdrop: function () { return '<div class="game">GAME</div><div class="cam" style="left:' + num(CAM.x) + 'px;top:' + num(CAM.y) + 'px;width:' + num(CAM.w) + 'px;height:' + num(CAM.h) + 'px">GoPro</div>'; } },
     jc: { label: 'Just Chatting', layers: ['jcCam', 'jcLogo', 'jcChat', 'jcMsgs', 'jcNp', 'jcLatest', 'jcGoal'],
       frames: function () { return [['jc', 'just-chatting-frame.html?preview=1&test=1'], ['jcchat', JC_CHAT.replace(/^chat\?/, 'chat.html?') + '&preview=1&test=1']]; },
@@ -322,7 +335,7 @@
       upd = function () { var v = num(f); if (document.activeElement !== rg) rg.value = v; if (document.activeElement !== nb) nb.value = v; };
     } else if (f.type === 'sel') {
       ctl = el('select', null, f.opts.map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
-      ctl.addEventListener('change', function () { set(f, ctl.value); });
+      ctl.addEventListener('change', function () { set(f, ctl.value); if (f.rerender) renderSide(); });
       upd = function () { ctl.value = val(); };
     } else if (f.type === 'chk') {
       ctl = el('button', { class: 'sw', type: 'button', 'aria-label': f.label });
@@ -349,8 +362,10 @@
   function resetBtn(fields, label) { return el('button', { class: 'btn small', text: label || 'Vynulovať', onclick: function () { setMany(fields.filter(isMod).map(function (f) { return [f, null]; })); } }); }
 
   // ---------------------------------------------------------------- side panels
-  var ALERT_TYPES = [['follow', 'follow', 'Follow', 'FOLLOW', '#ff5c8a'], ['sub', 'sub', 'Sub', 'SUB', '#a46bff'], ['resub', 'resub', 'Resub', 'RESUB', '#e85ad8'], ['gift_sub', 'gift', 'Gift sub', 'GIFT', '#5cc8ff'],
-    ['host', 'raid', 'Raid', 'RAID', '#ff8a2a'], ['kicks', 'kicks', 'Kicks', 'KICKS', '#53e06a'], ['goal', 'goal', 'Cieľ / odmena', 'CIEĽ', '#ffd23f'], ['tip', 'tip', 'Tip (BMC)', 'TIP', '#c9925a']];
+  // [event type, style, label, tag, v1 colour, v2 colour, v2 icon]
+  var ALERT_TYPES = [['follow', 'follow', 'Follow', 'FOLLOW', '#ff5c8a', '#f85888', 'notif-follower-2'], ['sub', 'sub', 'Sub', 'SUB', '#a46bff', '#a068f8', 'notif-sub-2'], ['resub', 'resub', 'Resub', 'RESUB', '#e85ad8', '#e858d8', 'heart-winged-violet'],
+    ['gift_sub', 'gift', 'Gift sub', 'GIFT', '#5cc8ff', '#58c8f8', 'notif-gift-t6'], ['host', 'raid', 'Raid', 'RAID', '#ff8a2a', '#f88828', 'knight-t7'], ['kicks', 'kicks', 'Kicks', 'KICKS', '#53e06a', '#50e068', 'gem-diamond'],
+    ['goal', 'goal', 'Cieľ / odmena', 'CIEĽ', '#ffd23f', '#f8d038', 'sparkle-gold'], ['tip', 'tip', 'Tip (BMC)', 'TIP', '#c9925a', '#c9925a', 'potion']];
   var TESTS = [['follow', 'Follow'], ['sub', 'Sub'], ['resub', 'Resub'], ['gift_sub', 'Gift'], ['host', 'Raid'], ['kicks', 'Kicks'], ['tip', 'Tip'], ['reward', 'Odmena'], ['goal', 'Cieľ'], ['chat', 'Chat správa']];
   function testButtons() {
     var user = el('input', { type: 'text', placeholder: 'meno (nepovinné)', spellcheck: 'false' });
@@ -395,7 +410,7 @@
     }
     if (t === 'alerts') {
       var rows = ALERT_TYPES.map(function (a) {
-        var fc = F(AL + 'color.' + a[1], a[2], 'col', a[4]), ftag = F(AL + 'tag.' + a[0], 'tag', 'txt', ''), flab = F(AL + 'label.' + a[0], 'label', 'txt', '');
+        var fc = F(AL + 'color.' + a[1], a[2], 'col', function () { return isV2() ? a[5] : a[4]; }), ftag = F(AL + 'tag.' + a[0], 'tag', 'txt', ''), flab = F(AL + 'label.' + a[0], 'label', 'txt', '');
         var cp = el('input', { type: 'color' }), tg = el('input', { type: 'text', placeholder: a[3], spellcheck: 'false' }), lb = el('input', { type: 'text', placeholder: 'popis (predvolený)', title: '{n} počet, {m} mesiace, {t} názov, {money} suma', spellcheck: 'false' });
         var row = el('div', { class: 'alert-type' }, [el('span', { text: a[2] }), cp, tg, lb, el('button', { class: 'rst', text: '↺', title: 'Vrátiť', onclick: function () { setMany([[fc, null], [ftag, null], [flab, null]]); } })]);
         cp.addEventListener('pointerdown', function () { beginBatch(); }); cp.addEventListener('change', function () { endBatch(); });
@@ -403,16 +418,20 @@
         var tt = null; tg.addEventListener('input', function () { clearTimeout(tt); tt = setTimeout(function () { set(ftag, tg.value); if (ui.pin !== a[0]) setPin(a[0]); }, 250); });
         var tl = null; lb.addEventListener('input', function () { clearTimeout(tl); tl = setTimeout(function () { set(flab, lb.value); if (ui.pin !== a[0]) setPin(a[0]); }, 250); });
         ui.updaters.push(function () {
-          if (document.activeElement !== cp) cp.value = eff(fc) || a[4];
+          if (document.activeElement !== cp) cp.value = eff(fc) || dflt(fc);
           if (document.activeElement !== tg) tg.value = has(rawLive(ftag)) || has(eff(ftag)) ? eff(ftag) : '';
           if (document.activeElement !== lb) lb.value = has(rawLive(flab)) || has(eff(flab)) ? eff(flab) : '';
           row.classList.toggle('mod', [fc, ftag, flab].some(isMod));
         });
         return row;
       });
-      side.appendChild(sec('Náhľad v scéne V hre', [pinSelect()]));
+      side.appendChild(sec('Štýl a náhľad v scéne V hre', [fieldRow(ALF.style), pinSelect()]));
       side.appendChild(sec('Farba, štítok a popis podľa typu', rows.concat([el('p', { class: 'note', text: 'Popis môže obsahovať {n} (počet), {m} (mesiace), {t} (názov odmeny), {money} (suma tipu).' })])));
-      var gen = [ALF.vis, ALF.dur, ALF.vol, ALF.sound, ALF.tipsound, ALF.tipnote, ALF.goalalert, ALF.pos, ALF.margin, ALF.scale];
+      if (isV2()) {
+        var icf = ALERT_TYPES.map(function (a) { return F(AL + 'icon.' + a[1], a[2], 'sel', a[6], { opts: ICONS2.map(function (n) { return [n, n]; }) }); });
+        side.appendChild(sec('Ikony (v2, 72×72 z icons/v2/)', icf.map(fieldRow).concat([el('p', { class: 'note', text: 'Vlastnú ikonu (PNG 72×72) daj do icons/v2/ a vyber ju tu, alebo v config.js napíš \'alerts.icon.follow\': \'moja-ikona\'.' })]), [resetBtn(icf)]));
+      }
+      var gen = [ALF.vis, ALF.dur, ALF.vol, ALF.sound, ALF.tipsound, ALF.tipnote, ALF.goalalert, ALF.scale].concat(isV2() ? [ALF.msg, ALF.v2x, ALF.v2y] : [ALF.pos, ALF.margin]);
       side.appendChild(sec('Všeobecné', gen.map(fieldRow), [resetBtn(gen)]));
       side.appendChild(sec('Test alertov', testButtons()));
       ui.updaters.forEach(function (u) { u(); });
@@ -430,7 +449,9 @@
     if (t === 'status') { renderStatus(side); }
   }
   function pinSelect() {
-    return el('div', { class: 'typesel' }, ALERT_TYPES.map(function (a) { return el('button', { class: ui.pin === a[0] ? 'on' : '', text: a[2], onclick: function () { setPin(a[0]); renderSide(); } }); }));
+    var btns = ALERT_TYPES.map(function (a) { return el('button', { class: ui.pin === a[0] ? 'on' : '', text: a[2], onclick: function () { setPin(a[0]); renderSide(); } }); });
+    btns.push(el('button', { class: ui.pinmsg ? 'on' : '', text: '+ správa', title: 'náhľad so správou od diváka', onclick: function () { ui.pinmsg = !ui.pinmsg; store.set('pinmsg', ui.pinmsg ? '1' : ''); if (ui.scene === 'gaming') buildFrames(); renderSide(); } }));
+    return el('div', { class: 'typesel' }, btns);
   }
   function setPin(t) { ui.pin = t; store.set('pin', t); if (ui.scene === 'gaming') buildFrames(); }
 

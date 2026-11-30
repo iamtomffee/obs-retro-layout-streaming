@@ -51,7 +51,9 @@ window.PACK_CONFIG = {
   'alerts.sound': 1,            // 0 = bez zvuku
   'alerts.vol': 0.6,            // hlasitost 0 az 1
   'alerts.dur': 5,              // ako dlho je alert na obrazovke (sekundy)
-  'alerts.pos': 'tr',           // poloha: tl (hore vlavo), tc (hore v strede), tr (hore vpravo, podla navrhu), bl, br
+  'alerts.style': 'v2',         // 'v2' = nove kompaktne vodorovne karty (predvolene), 'v1' = povodne vertikalne karty
+  'alerts.v2x': 700, 'alerts.v2y': 200,   // v2: lavy horny roh karty (700 = vodorovne na stred, 200 = pod scoreboardom)
+  'alerts.pos': 'tr',           // len v1: poloha tl (hore vlavo), tc (hore v strede), tr (hore vpravo), bl, br
 
   // ---- TAJNE HODNOTY (secrets) sem NEPIS - patria do config.local.js (nie je v gite) ----
   // 'kick.clientId', 'kick.clientSecret' (Kick developer appka, SETUP-SK.md kap. 6d) a 'bmc.secret' (Buy Me a Coffee):

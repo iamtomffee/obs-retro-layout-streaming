@@ -2,16 +2,21 @@
 <html lang="sk"><head><meta charset="utf-8"><title>Alerts</title>
 <meta name="viewport" content="width=1920,height=1080">
 <link rel="stylesheet" href="assets/retro/retro.css">
-<!-- Transparent alert layer (retro v6: vertical LOUD cards, own colour per type - Designer v5).
+<!-- Transparent alert layer. Default style v2 (designer "Alerty v2 - kompakt"): compact horizontal card 520 px wide, centred, top edge y=200,
+  72 px pixel icon, name + detail line, optional supporter message (gift/sub/resub/kicks/tip, max 2 lines, clamped at a word with …).
+  ?style=v1 (or alerts.style in config.js / control panel) = the previous vertical retro v6 cards.
   Needs kick-relay running (see SETUP-SK.md) - except ?test=1 which needs nothing.
   ?test=1 (all types in a loop) | ?test=follow|sub|resub|gift_sub|kicks|host|reward|goal|tip (one type in a loop)
   ?types=follow,sub,resub,gift_sub,kicks,host,reward,goal,tip   ?dur=5 (seconds)   ?sound=0   ?vol=0.6   ?lang=en|sk
   ?pos=tl|tc|tr|bl|br (default from config.js)   ?margin=32   ?relay=http://127.0.0.1:8787   ?debug=1
   ?goalalert=0  no "Cieľ splnený" alert when the follower goal is reached (uses config.js target / step)
-  Control panel keys: x, y (card top-left, overrides pos/margin), scale, color.<follow|sub|resub|gift|raid|kicks|goal|tip>, tag.<type>, label.<type> ({n} {m} {t} {money}), visible=0
+  Control panel keys: style=v2|v1, v2x / v2y (v2 card top-left, default 700 / 200), x / y (v1 card top-left, overrides pos/margin), scale,
+    color.<follow|sub|resub|gift|raid|kicks|goal|tip>, icon.<same> (v2: file name from icons/v2/ without .png, or a path), tag.<type>, label.<type> ({n} {m} {t} {money}),
+    msg=0 (v2: never show the message row), visible=0
+  ?pinmsg=1  pinned preview card with a sample message
   ?pin=follow  one static card without sound (control-panel preview)
   Tips (Buy Me a Coffee via relay POST /bmc): ?tipsound=gift (default; any sounds/<name>.wav, e.g. sub or tip)   ?tipnote=0 hides the supporter's message
-  Icons: icons/follow.png sub.png resub.png gift.png raid.png kicks.png goal.png tip.png (144x144 slot; drop your bought emotes there, same names).
+  Icons v2: icons/v2/*.png (72x72, drawn 1:1). Icons v1: icons/follow.png sub.png resub.png gift.png raid.png kicks.png goal.png tip.png (144x144 slot).
   Sounds: sounds/<k>.wav  (follow, sub, gift, kicks, host; resub -> sub, reward -> follow, goal -> follow, tip -> gift) -->
 <style>
   #wrap { position: absolute; width: 392px; height: 500px; display: none; transform-origin: 196px 264px; }
@@ -24,9 +29,24 @@
   @keyframes pop { 0% { transform: scale(.25) } 25% { transform: scale(.5) } 50% { transform: scale(.75) } 75% { transform: scale(1.08) } 100% { transform: none } }
   @keyframes out { 0% { opacity: 1 } 33% { opacity: .66 } 66% { opacity: .33 } 100% { opacity: 0 } }
   #dbg { position: absolute; left: 8px; top: 8px; font: 16px VT323, monospace; color: #fff; background: #000a; padding: 4px 6px; display: none; }
+  /* ---- v2: compact horizontal card (sizes from the designer's handoff, 1:1 at 1920x1080) ---- */
+  #h2 { position: absolute; width: 520px; display: none; transform-origin: 260px 0; }
+  #h2.show { display: block; animation: h2in .3s steps(1, end) both; }
+  #h2.hide { display: block; animation: out .3s steps(1, end) both; }
+  #h2.pin { display: block; }
+  @keyframes h2in { 0% { transform: translateY(-24px); opacity: .33 } 25% { transform: translateY(-16px); opacity: .66 } 50% { transform: translateY(-8px); opacity: 1 } 75% { transform: translateY(-2px) } 100% { transform: none } }
+  #h2 .body { position: relative; width: 520px; padding: 10px; border: 2px solid var(--c); border-radius: 8px; background: rgba(18, 8, 20, var(--bgop, .878)); box-shadow: 0 0 10px var(--glow); }
+  #h2 .row { display: flex; align-items: center; height: 72px; gap: 8px; }
+  #h2 .ic { width: 72px; height: 72px; flex: 0 0 72px; image-rendering: pixelated; }
+  #h2 .tx { min-width: 0; padding-top: 0; }
+  #h2 .nm { font: 28px/28px 'Jersey 10'; color: #f0e2b6; white-space: nowrap; }
+  #h2 .dt { font: 16px/16px 'VT323'; color: var(--dc); margin-top: 4px; white-space: nowrap; }
+  #h2 .msg { margin-top: 6px; border-top: 1px solid rgba(255, 255, 255, .12); padding: 7px 0 2px; font: 20px/24px 'VT323'; color: #d2c8dc; white-space: pre; }
+  #h2 .tag { position: absolute; left: 12px; top: -12px; height: 26px; padding: 0 10px; border-radius: 6px; background: var(--c); color: #2a0f16; font: 18px/28px 'Jersey 10'; z-index: 1; }
 </style></head>
 <body>
 <div id="wrap"><div id="card"></div><img id="ic" alt=""></div>
+<div id="h2"><div class="tag"></div><div class="body"><div class="row"><img class="ic" alt=""><div class="tx"><div class="nm"></div><div class="dt"></div></div></div></div></div>
 <div id="dbg"></div>
 <script src="config.js"></script>
 <script src="config.layout.js"></script>
@@ -42,7 +62,11 @@
   var TEST = P('test', null), DEBUG = P('debug', '0') === '1', PIN = P('pin', null);
   var wrap = document.getElementById('wrap'), card = document.getElementById('card'), ic = document.getElementById('ic');
   var CW = 320, CH = 400;
+  var h2 = document.getElementById('h2');
+  function V2() { return P('style', 'v2') !== 'v1'; }
   function place() {   // runs again on every control-panel change
+    var sc2 = Math.max(0.3, Math.min(3, N('scale', 1)));
+    h2.style.left = N('v2x', 700) + 'px'; h2.style.top = N('v2y', 200) + 'px'; h2.style.scale = sc2 === 1 ? '' : String(sc2);
     var POS = P('pos', 'tr'), M = N('margin', 32);
     // card outer edge sits M px from the screen edge (top: + 28 px room for the label tag); x / y (control panel) = card top-left
     var fromTop = POS.charAt(0) === 't', h = POS.charAt(1);
@@ -67,7 +91,56 @@
     if (!/^#[0-9a-f]{6}$/.test(c) || c === STYLE0[s][0]) return STYLE0[s];
     return [c, PX.mix(c, '#ffffff', 0.4), PX.mix(c, '#120e1a', 0.86), PX.mix(c, '#120e1a', 0.72), PX.mix(c, '#ffffff', 0.25)];
   }
-  // Slovak plurals: 1 sub / 2-4 suby / 5+ subov
+  // v2 colours from the handoff: [border / tag / glow, detail line]; icons 72x72 from icons/v2/
+  var STYLE2 = { follow: ['#f85888', '#e0a0b4'], sub: ['#a068f8', '#c8b8e8'], resub: ['#e858d8', '#e8a8dc'], gift: ['#58c8f8', '#a8d4e8'],
+    raid: ['#f88828', '#e8c090'], kicks: ['#50e068', '#a8e0b0'], goal: ['#f8d038', '#e8d890'], tip: ['#c9925a', '#e2c6a6'] };
+  var ICON2 = { follow: 'notif-follower-2', sub: 'notif-sub-2', resub: 'heart-winged-violet', gift: 'notif-gift-t6', raid: 'knight-t7', kicks: 'gem-diamond', goal: 'sparkle-gold', tip: 'potion' };
+  var MSG2 = { gift_sub: 1, sub: 1, resub: 1, kicks: 1, tip: 1 };   // types that get the message row (only when a message arrives)
+  function style2(s) {
+    var c = String(P('color.' + s, '') || '').trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(c) || c === STYLE2[s][0] || c === STYLE0[s][0]) return STYLE2[s];
+    return [c, PX.mix(c, '#e0e0e0', 0.62)];
+  }
+  function icon2(s) {
+    var v = String(P('icon.' + s, '') || '').trim();
+    if (!v) return 'icons/v2/' + ICON2[s] + '.png';
+    return /[\/.]/.test(v) ? v : 'icons/v2/' + v + '.png';
+  }
+  function rgba(hex, a) { return 'rgba(' + [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); }).join(',') + ',' + a + ')'; }
+  // greedy word wrap into max 2 lines of maxW px; a 3rd line is cut at a whole word and the 2nd line ends with …
+  function clamp2(str, font, size, maxW) {
+    var words = String(str).replace(/\s+/g, ' ').trim().split(' '), lines = [], cur = '', i, w = function (t) { return RX.tw(t, font, size); };
+    function hard(word) {   // a single word wider than the line: split it by characters
+      var out = [], part = '';
+      for (var k = 0; k < word.length; k++) { if (part && w(part + word[k]) > maxW) { out.push(part); part = ''; } part += word[k]; }
+      out.push(part); return out;
+    }
+    for (i = 0; i < words.length && lines.length < 3; i++) {
+      var pieces = w(words[i]) > maxW ? hard(words[i]) : [words[i]];
+      for (var j = 0; j < pieces.length && lines.length < 3; j++) {
+        var t = cur ? cur + (j ? '' : ' ') + pieces[j] : pieces[j];
+        if (!cur || w(t) <= maxW) cur = t; else { lines.push(cur); cur = pieces[j]; }
+      }
+    }
+    if (cur && lines.length < 3) lines.push(cur);
+    if (lines.length <= 2 && i >= words.length) return lines;
+    var last = lines[1], parts = last.split(' ');
+    while (parts.length > 1 && w(parts.join(' ') + '…') > maxW) parts.pop();
+    last = parts.join(' ');
+    while (last.length > 1 && w(last + '…') > maxW) last = last.slice(0, -1);
+    return [lines[0], last + '…'];
+  }
+  function render2(a) {
+    var c = style2(a.style), body = h2.querySelector('.body'), old = body.querySelector('.msg');
+    h2.style.setProperty('--c', c[0]); h2.style.setProperty('--dc', c[1]); h2.style.setProperty('--glow', rgba(c[0], 0.4)); h2.style.setProperty('--bgop', RX.bg(0.878));
+    h2.querySelector('.tag').textContent = a.tag;
+    h2.querySelector('.ic').src = icon2(a.style);
+    var nm = RX.fit(a.name, 'Jersey 10', [28, 24, 20], 416), dt = RX.fit(a.label, 'VT323', [16], 416), q = h2.querySelector('.nm');
+    q.textContent = nm.s; q.style.fontSize = nm.size === 28 ? '' : nm.size + 'px';
+    h2.querySelector('.dt').textContent = dt.s;
+    if (old) old.remove();
+    if (a.msg) { var m = document.createElement('div'); m.className = 'msg'; m.textContent = clamp2(a.msg, 'VT323', 20, 496).join('\n'); body.appendChild(m); }
+  }
   function pl(n, a, b, c) { return n === 1 ? a : (n >= 2 && n <= 4 ? b : c); }
   var TX = {
     sk: { follow: ['FOLLOW', function () { return 'nový follower'; }], sub: ['SUB', function () { return 'nové predplatné'; }],
@@ -118,7 +191,8 @@
     }
     var label = P('label.' + ev.type, null);   // own text, {n} {m} {t} {money} are replaced
     label = label === null ? d[1](v) : label.replace(/\{(n|m|t|money)\}/g, function (_, k) { return k === 'money' ? (v.money || '') : (v[k] === undefined ? '' : v[k]); });
-    return { style: MAP[ev.type][0], sound: MAP[ev.type][1], tag: tag, name: name, label: label, type: ev.type, note: note };
+    var msg = MSG2[ev.type] && P('msg', '1') !== '0' && (ev.type !== 'tip' || P('tipnote', '1') !== '0') ? String(ev.text || ev.message || '').trim() : '';
+    return { style: MAP[ev.type][0], sound: MAP[ev.type][1], tag: tag, name: name, label: label, type: ev.type, note: note, msg: msg };
   }
   function cardSVG(a) {
     var c = styleOf(a.style), J = 'Jersey 10', V = 'VT323', L = 36, T = 64, out = '';
@@ -154,14 +228,16 @@
     return lines.map(function (l) { return RX.fit(l, V, [24], maxW).s; });
   }
   window.__cardSVG = function (ev) { return cardSVG(describe(ev)); };
+  window.__render2 = function (ev) { var a = describe(ev); render2(a); h2.className = 'pin'; return a; };
 
   var queue = [], busy = false;
   function show(a) {
     busy = true;
-    card.innerHTML = cardSVG(a); ic.src = ICONDIR + '/' + a.style + '.png'; ic.style.top = a.note ? '126px' : '';
-    wrap.className = ''; void wrap.offsetWidth; wrap.className = 'show'; play(a.sound);
+    var el = V2() ? h2 : wrap;
+    if (el === h2) render2(a); else { card.innerHTML = cardSVG(a); ic.src = ICONDIR + '/' + a.style + '.png'; ic.style.top = a.note ? '126px' : ''; }
+    el.className = ''; void el.offsetWidth; el.className = 'show'; play(a.sound);
     window.__lastAlert = a;
-    setTimeout(function () { wrap.className = 'hide'; setTimeout(function () { wrap.className = ''; busy = false; next(); }, 320); }, DUR());
+    setTimeout(function () { el.className = 'hide'; setTimeout(function () { el.className = ''; busy = false; next(); }, 320); }, DUR());
   }
   function next() { if (busy || !queue.length) return; show(queue.shift()); }
   function push(ev) { if (P('types', 'follow,sub,resub,gift_sub,kicks,host,reward,goal,tip').split(',').indexOf(ev.type) < 0 || !PX.B('visible', true)) return; var a = describe(ev); if (!a) return; if (queue.length > 20) queue.shift(); queue.push(a); next(); }
@@ -169,13 +245,16 @@
 
   var SAMPLES = [
     { type: 'follow', user: 'marek_sk' }, { type: 'sub', user: 'lucia' }, { type: 'resub', user: 'pixelpeto', months: 6 }, { type: 'gift_sub', user: 'jano_hra', count: 5 },
-    { type: 'host', user: 'nocnasova_sk', amount: 34 }, { type: 'kicks', user: 'zuzka', amount: 100, gift: 'Hype' }, { type: 'goal', current: 25, target: 25 }, { type: 'reward', user: 'marek_sk', title: 'Hydratuj sa!' },
+    { type: 'host', user: 'nocnasova_sk', amount: 34 }, { type: 'kicks', user: 'zuzka', amount: 100, gift: 'Hype', text: 'na nový overlay!' }, { type: 'goal', current: 25, target: 25 }, { type: 'reward', user: 'marek_sk', title: 'Hydratuj sa!' },
     { type: 'tip', kind: 'coffee', user: 'kavickar', amount: 15, currency: 'EUR', coffees: 3, text: 'Na kávu aj pre psov! Drž sa v rankede.' }
   ];
   function pinned() {   // ?pin=<type>: one static card for the control-panel preview (no sound, no relay)
-    var t = PIN === 'raid' ? 'host' : PIN, e = SAMPLES.filter(function (s) { return s.type === t; })[0] || SAMPLES[0];
-    var a = describe(JSON.parse(JSON.stringify(e))); if (!a) return;
-    card.innerHTML = cardSVG(a); ic.src = ICONDIR + '/' + a.style + '.png'; ic.style.top = a.note ? '126px' : ''; wrap.className = 'pin'; window.__lastAlert = a;
+    var t = PIN === 'raid' ? 'host' : PIN, e = JSON.parse(JSON.stringify(SAMPLES.filter(function (s) { return s.type === t; })[0] || SAMPLES[0]));
+    if (P('pinmsg', '0') === '1') { if (!e.text) e.text = PX.LANG === 'en' ? 'thanks for the stream, legend!' : 'ďakujem za stream, si borec!'; } else if (e.type !== 'tip') delete e.text;
+    var a = describe(e); if (!a) return;
+    if (V2()) { wrap.className = ''; render2(a); h2.className = 'pin'; }
+    else { h2.className = ''; card.innerHTML = cardSVG(a); ic.src = ICONDIR + '/' + a.style + '.png'; ic.style.top = a.note ? '126px' : ''; wrap.className = 'pin'; }
+    window.__lastAlert = a;
   }
   PX.onLive(function () { place(); if (PIN) pinned(); });
   RX.fontsReady(function () {
