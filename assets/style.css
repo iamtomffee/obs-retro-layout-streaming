@@ -46,7 +46,7 @@ body { font-family: var(--sans); font-weight: 500; color: var(--paper); position
 /* ---------- header bits ---------- */
 .wordmark { font-family: var(--display); font-size: 38px; letter-spacing: -.03em; display: flex; align-items: center; gap: 4px; }
 .wordmark i { width: 11px; height: 11px; background: var(--yel); border-radius: 50%; margin-left: 3px; margin-top: 12px; }
-.pill { display: inline-flex; align-items: center; gap: 12px; height: 46px; padding: 0 22px; border: 1px solid var(--line); border-radius: 999px; background: rgba(19,19,22,.7); font-weight: 800; font-size: 17px; letter-spacing: .18em; text-transform: uppercase; color: var(--paper); }
+.pill { display: inline-flex; align-items: center; gap: 12px; height: 46px; padding: 0 22px; border: 1px solid var(--line); border-radius: 0; background: rgba(19,19,22,.7); font-weight: 800; font-size: 17px; letter-spacing: .18em; text-transform: uppercase; color: var(--paper); }
 .pill .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--yel); animation: pulse 2.2s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,210,63,.55); opacity: 1 } 60% { box-shadow: 0 0 0 10px rgba(255,210,63,0); opacity: .75 } }
 
@@ -66,19 +66,19 @@ body { font-family: var(--sans); font-weight: 500; color: var(--paper); position
 .camframe .live { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--yel); animation: pulse 2.4s ease-in-out infinite; }
 
 /* ---------- follower goal (compact) ---------- */
-.goal { position: absolute; background: rgba(11,11,13,.93); border: 1px solid rgba(242,239,230,.12); border-radius: 12px; padding: 11px 16px 13px; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+.goal { position: absolute; background: rgba(11,11,13,.93); border: 1px solid rgba(242,239,230,.12); border-radius: 0; padding: 11px 16px 13px; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
 .goal .head { display: flex; justify-content: space-between; align-items: baseline; height: 22px; margin-bottom: 9px; white-space: nowrap; }
 .goal .gl { font-weight: 800; font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--mute); }
 .goal .num { font-family: var(--display); font-size: 17px; color: var(--mute); letter-spacing: -.01em; }
 .goal .num b { font-weight: 400; color: var(--yel); }
-.goal .track { height: 4px; border-radius: 2px; background: #2a2a2e; overflow: hidden; }
-.goal .fill { height: 100%; width: 0; border-radius: 2px; background: var(--yel); transition: width 1.4s var(--ease); box-shadow: 0 0 12px rgba(255,210,63,.55); }
+.goal .track { height: 4px; border-radius: 0; background: #2a2a2e; overflow: hidden; }
+.goal .fill { height: 100%; width: 0; border-radius: 0; background: var(--yel); transition: width 1.4s var(--ease); box-shadow: 0 0 12px rgba(255,210,63,.55); }
 .goal.reached .fill { animation: glow 1.6s ease-in-out infinite; }
 .goal.reached .gl { color: var(--yel); }
 @keyframes glow { 50% { box-shadow: 0 0 22px rgba(255,210,63,.95) } }
-.goal.big { padding: 18px 26px 22px; border-radius: 18px; }
+.goal.big { padding: 18px 26px 22px; border-radius: 0; }
 .goal.big .head { height: 34px; margin-bottom: 14px; }
 .goal.big .gl { font-size: 20px; } .goal.big .num { font-size: 28px; }
-.goal.big .track { height: 8px; border-radius: 4px; } .goal.big .fill { border-radius: 4px; }
+.goal.big .track { height: 8px; border-radius: 0; } .goal.big .fill { border-radius: 0; }
 .goal .dbg { position: absolute; right: 6px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: #888; display: none; }
 .goal.debug .dbg { display: block; } .goal .dbg.live { background: #5bd66e; } .goal .dbg.manual { background: var(--yel); } .goal .dbg.fail { background: #ff5d5d; }

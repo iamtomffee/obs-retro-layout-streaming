@@ -99,7 +99,7 @@
     document.body.insertBefore(bg, document.body.firstChild);
     bg.querySelector('.grain').style.backgroundImage = 'url(' + grainTile() + ')';
     if (o.hole) { // transparent rounded window (for the camera) cut out of the whole background
-      var h = o.hole, svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><defs><mask id="m"><rect width="1920" height="1080" fill="white"/><rect x="' + h[0] + '" y="' + h[1] + '" width="' + h[2] + '" height="' + h[3] + '" rx="' + (h[4] || 0) + '" fill="black"/></mask></defs><rect width="1920" height="1080" fill="white" mask="url(#m)"/></svg>';
+      var h = o.hole, svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><defs><mask id="m"><rect width="1920" height="1080" fill="white"/><rect x="' + h[0] + '" y="' + h[1] + '" width="' + h[2] + '" height="' + h[3] + '" rx="0" fill="black"/></mask></defs><rect width="1920" height="1080" fill="white" mask="url(#m)"/></svg>';
       var url = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
       bg.style.webkitMaskImage = url; bg.style.maskImage = url; bg.style.webkitMaskSize = bg.style.maskSize = '1920px 1080px';
     }
@@ -146,7 +146,7 @@
         for (var r = 0; r < rows.length; r++) {
           var row = rows[r], x2 = xs + row.indent * 44, y = base + r * LH, left = row.shown;
           ctx.fillStyle = 'rgba(242,239,230,.07)'; ctx.fillRect(xs - 60, y + 8, 18, 3);
-          for (var j = 0; j < row.toks.length && left > 0; j++) { var tk = row.toks[j], w = Math.min(tk.w, left); left -= tk.w; ctx.fillStyle = tk.hot ? 'rgba(255,210,63,.55)' : 'rgba(242,239,230,.14)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x2, y, w, 14, 7) : ctx.rect(x2, y, w, 14); ctx.fill(); x2 += tk.w + 12; }
+          for (var j = 0; j < row.toks.length && left > 0; j++) { var tk = row.toks[j], w = Math.min(tk.w, left); left -= tk.w; ctx.fillStyle = tk.hot ? 'rgba(255,210,63,.55)' : 'rgba(242,239,230,.14)'; ctx.beginPath(); ctx.rect(x2, y, w, 14); ctx.fill(); x2 += tk.w + 12; }
           if (r === rows.length - 1 && Math.floor(t * 1.6) % 2 === 0) { ctx.fillStyle = 'rgba(255,210,63,.9)'; ctx.fillRect(Math.min(x2, 1850), y - 3, 4, 20); }
         }
         ctx.globalAlpha = 1; requestAnimationFrame(drawCode);
@@ -166,7 +166,7 @@
 
   // ---------- slim camera frame ----------
   function frame(parent, x, y, w, h, b, r) {
-    b = b === undefined ? 8 : b; r = r === undefined ? 20 : r;
+    b = b === undefined ? 8 : b; r = 0;   // square corners everywhere (border-radius 0)
     var f = document.createElement('div'); f.className = 'camframe';
     f.style.left = (x - b) + 'px'; f.style.top = (y - b) + 'px'; f.style.width = (w + 2 * b) + 'px'; f.style.height = (h + 2 * b) + 'px'; f.style.borderWidth = b + 'px'; f.style.borderRadius = r + 'px';
     f.innerHTML = '<div class="br" style="left:-' + b + 'px;top:-' + b + 'px;border-width:3px 0 0 3px;border-top-left-radius:' + r + 'px"></div><div class="br" style="right:-' + b + 'px;bottom:-' + b + 'px;border-width:0 3px 3px 0;border-bottom-right-radius:' + r + 'px"></div><div class="live" style="right:' + (14 - b) + 'px;top:' + (14 - b) + 'px"></div>';
