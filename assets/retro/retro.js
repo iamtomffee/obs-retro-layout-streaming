@@ -3,16 +3,10 @@
 (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
-  // polygon of a rect with stair corners; ins = inset (px) per 4 px row from the edge, e.g. [12,8,4] (3 steps), [8,4], [4]
+  // rect outline used by every frame / panel / tab / bar. Corners are square (border-radius 0): the old stair-stepped
+  // pixel corners are switched off. `ins` (e.g. RX.S1/S2/S3) is kept in the signature so callers stay unchanged.
   function stair(x, y, w, h, ins) {
-    var k = ins.length, s = 4, p = [], i, a, b;
-    p.push([x + ins[0], y], [x + w - ins[0], y]);
-    for (i = 1; i <= k; i++) { a = ins[i - 1]; b = i < k ? ins[i] : 0; p.push([x + w - a, y + i * s], [x + w - b, y + i * s]); }
-    for (i = k; i >= 1; i--) { a = i < k ? ins[i] : 0; b = ins[i - 1]; p.push([x + w - a, y + h - i * s], [x + w - b, y + h - i * s]); }
-    p.push([x + w - ins[0], y + h], [x + ins[0], y + h]);
-    for (i = 1; i <= k; i++) { a = ins[i - 1]; b = i < k ? ins[i] : 0; p.push([x + a, y + h - i * s], [x + b, y + h - i * s]); }
-    for (i = k; i >= 1; i--) { a = i < k ? ins[i] : 0; b = ins[i - 1]; p.push([x + a, y + i * s], [x + b, y + i * s]); }
-    return 'M' + p.map(function (q) { return q[0] + ' ' + q[1]; }).join(' L') + 'Z';
+    return 'M' + x + ' ' + y + ' L' + (x + w) + ' ' + y + ' L' + (x + w) + ' ' + (y + h) + ' L' + x + ' ' + (y + h) + 'Z';
   }
   function path(d, attrs) { return '<path d="' + d + '"' + (attrs || '') + '/>'; }
   var S3 = [12, 8, 4], S2 = [8, 4], S1 = [4];
